@@ -318,6 +318,22 @@ pub const PANE_CSS: &str = r#"
     color: @window_fg_color;
     box-shadow: 0 0 10px alpha(@accent_bg_color, 0.22);
 }
+.limux-pane-action-success {
+    color: alpha(@success_color, 0.72);
+}
+.limux-pane-action-success:hover {
+    background: alpha(@success_color, 0.14);
+    color: @success_color;
+    box-shadow: 0 0 10px alpha(@success_color, 0.3);
+}
+.limux-pane-action-danger {
+    color: alpha(@error_color, 0.6);
+}
+.limux-pane-action-danger:hover {
+    background: alpha(@error_color, 0.14);
+    color: @error_color;
+    box-shadow: 0 0 10px alpha(@error_color, 0.35);
+}
 .limux-split-icon {
     border: 1px solid alpha(@window_fg_color, 0.4);
     border-radius: 2px;
@@ -462,6 +478,7 @@ pub fn create_pane(
             Some(ShortcutId::NewTerminal),
         ),
     );
+    new_term_btn.add_css_class("limux-pane-action-success");
     let new_browser_btn = icon_button(
         "limux-globe-symbolic",
         &pane_action_tooltip(&shortcuts, "New browser tab", None),
@@ -479,6 +496,7 @@ pub fn create_pane(
         "window-close-symbolic",
         &pane_action_tooltip(&shortcuts, "Close pane", Some(ShortcutId::CloseFocusedPane)),
     );
+    close_btn.add_css_class("limux-pane-action-danger");
 
     actions.append(&new_term_btn);
     actions.append(&new_browser_btn);

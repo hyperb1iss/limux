@@ -636,6 +636,7 @@ row:selected .limux-ws-star-btn {
 }
 .limux-ws-star-btn-active {
     color: @accent_bg_color;
+    text-shadow: 0 0 6px alpha(@accent_bg_color, 0.55);
 }
 .limux-ws-rename-entry {
     min-height: 0;
