@@ -314,19 +314,24 @@ pub const PANE_CSS: &str = r#"
 .limux-tab {
     background: none;
     border: none;
+    border-bottom: 2px solid transparent;
     border-radius: 4px 4px 0 0;
-    padding: 4px 4px 4px 10px;
+    padding: 4px 4px 2px 10px;
     color: alpha(@window_fg_color, 0.5);
     min-height: 0;
     font-size: 12px;
+    transition: color 150ms ease, background-color 150ms ease,
+                border-color 180ms ease, box-shadow 200ms ease;
 }
 .limux-tab:hover {
-    color: alpha(@window_fg_color, 0.72);
-    background: alpha(@window_fg_color, 0.04);
+    color: alpha(@window_fg_color, 0.85);
+    background: alpha(@accent_bg_color, 0.06);
 }
 .limux-tab-active {
     color: @window_fg_color;
-    background: alpha(@window_fg_color, 0.08);
+    background: alpha(@accent_bg_color, 0.10);
+    border-bottom-color: @accent_bg_color;
+    box-shadow: 0 4px 12px -6px alpha(@accent_bg_color, 0.7);
 }
 .limux-tab-close {
     background: none;
@@ -337,10 +342,11 @@ pub const PANE_CSS: &str = r#"
     min-width: 0;
     color: alpha(@window_fg_color, 0.28);
     margin-left: 4px;
+    transition: color 150ms ease, background-color 150ms ease;
 }
 .limux-tab-close:hover {
-    color: alpha(@window_fg_color, 0.8);
-    background: alpha(@window_fg_color, 0.1);
+    color: @error_color;
+    background: alpha(@error_color, 0.15);
 }
 .limux-pane-action {
     background: none;
@@ -350,10 +356,12 @@ pub const PANE_CSS: &str = r#"
     min-height: 0;
     min-width: 0;
     color: alpha(@window_fg_color, 0.4);
+    transition: color 150ms ease, background-color 150ms ease, box-shadow 180ms ease;
 }
 .limux-pane-action:hover {
-    background: alpha(@window_fg_color, 0.08);
-    color: alpha(@window_fg_color, 0.8);
+    background: alpha(@accent_bg_color, 0.12);
+    color: @window_fg_color;
+    box-shadow: 0 0 10px alpha(@accent_bg_color, 0.22);
 }
 .limux-split-icon {
     border: 1px solid alpha(@window_fg_color, 0.4);
@@ -361,9 +369,11 @@ pub const PANE_CSS: &str = r#"
     min-width: 16px;
     min-height: 12px;
     padding: 0;
+    transition: border-color 150ms ease, box-shadow 180ms ease;
 }
 .limux-split-icon:hover {
-    border-color: alpha(@window_fg_color, 0.8);
+    border-color: @accent_bg_color;
+    box-shadow: 0 0 6px alpha(@accent_bg_color, 0.45);
 }
 .limux-split-half-v {
     min-width: 6px;
@@ -380,9 +390,10 @@ pub const PANE_CSS: &str = r#"
     padding: 4px 5px;
     min-height: 0;
     min-width: 0;
+    transition: background-color 150ms ease;
 }
 .limux-split-btn:hover {
-    background: alpha(@window_fg_color, 0.08);
+    background: alpha(@accent_bg_color, 0.08);
 }
 .limux-pin-icon {
     font-size: 9px;
@@ -410,14 +421,17 @@ pub const PANE_CSS: &str = r#"
     background-color: @accent_bg_color;
     min-width: 2px;
     margin: 2px 0;
+    box-shadow: 0 0 6px alpha(@accent_bg_color, 0.65);
 }
 .limux-tab-overlay:drop(active) {
     box-shadow: none;
 }
 .limux-drop-preview {
-    background: alpha(@accent_bg_color, 0.24);
-    border: 1px solid alpha(@accent_bg_color, 0.65);
+    background: alpha(@accent_bg_color, 0.22);
+    border: 1px solid alpha(@accent_bg_color, 0.7);
     border-radius: 10px;
+    box-shadow: inset 0 0 14px alpha(@accent_bg_color, 0.22),
+                0 0 14px alpha(@accent_bg_color, 0.18);
 }
 .limux-drop-preview-center {
     background: alpha(@accent_bg_color, 0.14);

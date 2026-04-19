@@ -1159,7 +1159,6 @@ const BASE_CSS: &str = r#"
     --limux-host-entry-bg: rgba(255, 255, 255, 0.98);
     --limux-host-entry-fg: rgba(15, 23, 42, 0.96);
     --limux-host-entry-border: rgba(15, 23, 42, 0.16);
-    --limux-host-entry-border-focus: rgba(0, 145, 255, 0.72);
     --limux-host-entry-placeholder: rgba(15, 23, 42, 0.5);
 }
 @media (prefers-color-scheme: dark) {
@@ -1167,19 +1166,25 @@ const BASE_CSS: &str = r#"
         --limux-host-entry-bg: rgba(44, 44, 48, 0.98);
         --limux-host-entry-fg: rgba(255, 255, 255, 0.96);
         --limux-host-entry-border: rgba(255, 255, 255, 0.14);
-        --limux-host-entry-border-focus: rgba(0, 145, 255, 0.78);
         --limux-host-entry-placeholder: rgba(255, 255, 255, 0.48);
     }
+}
+@keyframes limux-notify-pulse {
+    0%, 100% { opacity: 0.62; }
+    50%      { opacity: 1.0; }
 }
 .limux-host-entry {
     background-color: var(--limux-host-entry-bg);
     color: var(--limux-host-entry-fg);
     border: 1px solid var(--limux-host-entry-border);
     border-radius: 6px;
-    caret-color: currentColor;
+    caret-color: @accent_bg_color;
+    transition: border-color 150ms ease, box-shadow 180ms ease, background-color 150ms ease;
 }
 .limux-host-entry:focus-within {
-    border-color: var(--limux-host-entry-border-focus);
+    border-color: alpha(@accent_bg_color, 0.85);
+    box-shadow: 0 0 0 1px alpha(@accent_bg_color, 0.45),
+                0 0 10px alpha(@accent_bg_color, 0.28);
 }
 .limux-host-entry text {
     background-color: transparent;
@@ -1200,10 +1205,12 @@ const BASE_CSS: &str = r#"
     padding: 8px 6px 8px 3px;
     border-radius: 6px;
     margin: 2px 3px 2px 1px;
+    transition: background-color 150ms ease, box-shadow 180ms ease;
 }
 .limux-ws-name {
     color: alpha(@window_fg_color, 0.72);
     font-size: 15px;
+    transition: color 150ms ease;
 }
 row:selected .limux-ws-name {
     color: @window_fg_color;
@@ -1215,6 +1222,7 @@ row:selected .limux-ws-name {
     min-width: 0;
     padding: 0 4px;
     font-size: 22px;
+    transition: color 150ms ease;
 }
 .limux-ws-star-btn:hover {
     color: alpha(@window_fg_color, 0.9);
@@ -1234,6 +1242,7 @@ row:selected .limux-ws-star-btn {
     color: @accent_bg_color;
     font-size: 10px;
     margin-right: 6px;
+    animation: limux-notify-pulse 2.2s ease-in-out infinite;
 }
 .limux-notify-dot-hidden {
     color: transparent;
@@ -1243,9 +1252,10 @@ row:selected .limux-ws-star-btn {
 .limux-notify-msg {
     color: alpha(@window_fg_color, 0.35);
     font-size: 11px;
+    transition: color 150ms ease;
 }
 .limux-notify-msg-unread {
-    color: alpha(@accent_bg_color, 0.9);
+    color: alpha(@accent_bg_color, 0.95);
     font-size: 11px;
 }
 .limux-sidebar-row-unread {
@@ -1254,6 +1264,7 @@ row:selected .limux-ws-star-btn {
     border-radius: 6px;
     margin-left: 0;
     margin-right: 0;
+    box-shadow: inset 1px 0 10px -2px alpha(@accent_bg_color, 0.35);
 }
 .limux-sidebar-row-unread .limux-ws-name {
     color: @window_fg_color;
@@ -1261,15 +1272,18 @@ row:selected .limux-ws-star-btn {
 }
 .limux-drop-above .limux-sidebar-row-box {
     border-radius: 0;
-    box-shadow: 0 -2px 0 0 @accent_bg_color;
+    box-shadow: 0 -2px 0 0 @accent_bg_color,
+                0 -2px 10px 0 alpha(@accent_bg_color, 0.55);
 }
 .limux-drop-below .limux-sidebar-row-box {
     border-radius: 0;
-    box-shadow: 0 2px 0 0 @accent_bg_color;
+    box-shadow: 0 2px 0 0 @accent_bg_color,
+                0 2px 10px 0 alpha(@accent_bg_color, 0.55);
 }
 .limux-tab-drop-target {
     background-color: alpha(@accent_bg_color, 0.18);
     border-radius: 8px;
+    box-shadow: inset 0 0 0 1px alpha(@accent_bg_color, 0.5);
 }
 .limux-sidebar row:drop(active) {
     box-shadow: none;
@@ -1287,11 +1301,14 @@ row:selected .limux-ws-star-btn {
     border-radius: 6px;
     padding: 6px 12px;
     min-height: 0;
-    transition: all 200ms ease;
+    transition: background-color 180ms ease, color 180ms ease,
+                border-color 180ms ease, box-shadow 200ms ease;
 }
 .limux-sidebar-btn:hover {
-    background: alpha(@window_fg_color, 0.14);
+    background: alpha(@accent_bg_color, 0.14);
     color: @window_fg_color;
+    border-color: alpha(@accent_bg_color, 0.38);
+    box-shadow: 0 0 12px alpha(@accent_bg_color, 0.22);
 }
 .limux-sidebar-btn-trash {
     background: alpha(@error_color, 0.16);
@@ -1302,6 +1319,7 @@ row:selected .limux-ws-star-btn {
     background: alpha(@error_color, 0.26);
     color: @error_color;
     border: 1px solid alpha(@error_color, 0.7);
+    box-shadow: 0 0 14px alpha(@error_color, 0.45);
 }
 .limux-tab-drag-active {
     background-color: alpha(@accent_bg_color, 0.12);
@@ -1313,10 +1331,12 @@ row:selected .limux-ws-star-btn {
 .limux-sidebar-btn.limux-tab-drop-target {
     background-color: alpha(@accent_bg_color, 0.28);
     border-color: alpha(@accent_bg_color, 0.9);
+    box-shadow: 0 0 14px alpha(@accent_bg_color, 0.4);
 }
 .limux-ws-path {
     color: alpha(@window_fg_color, 0.3);
     font-size: 12px;
+    transition: color 150ms ease;
 }
 row:selected .limux-ws-path {
     color: alpha(@window_fg_color, 0.5);
@@ -1326,10 +1346,19 @@ row:selected .limux-ws-path {
 }
 .limux-sidebar-handle {
     min-width: 3px;
-    background-color: alpha(@window_fg_color, 0.08);
+    background-color: alpha(@window_fg_color, 0.10);
+    background-image: linear-gradient(to bottom,
+        alpha(@accent_bg_color, 0) 0%,
+        alpha(@accent_bg_color, 0.20) 50%,
+        alpha(@accent_bg_color, 0) 100%);
+    transition: background-image 180ms ease, background-color 180ms ease;
 }
 .limux-sidebar-handle:hover {
     background-color: alpha(@accent_bg_color, 0.45);
+    background-image: linear-gradient(to bottom,
+        alpha(@accent_bg_color, 0) 0%,
+        alpha(@accent_bg_color, 0.45) 50%,
+        alpha(@accent_bg_color, 0) 100%);
 }
 "#;
 
@@ -1449,7 +1478,8 @@ pub fn build_window(app: &adw::Application) {
     };
 
     let stack = gtk::Stack::new();
-    stack.set_transition_type(gtk::StackTransitionType::None);
+    stack.set_transition_type(gtk::StackTransitionType::Crossfade);
+    stack.set_transition_duration(180);
     stack.set_hexpand(true);
     stack.set_vexpand(true);
     stack.add_css_class("limux-content");
@@ -6182,7 +6212,8 @@ mod tests {
         assert!(BASE_CSS.contains(".limux-host-entry"));
         assert!(BASE_CSS.contains(".limux-host-entry text"));
         assert!(BASE_CSS.contains(".limux-host-entry text placeholder"));
-        assert!(BASE_CSS.contains("caret-color: currentColor;"));
+        assert!(BASE_CSS.contains("caret-color: @accent_bg_color;"));
+        assert!(BASE_CSS.contains("@keyframes limux-notify-pulse"));
     }
 
     #[test]

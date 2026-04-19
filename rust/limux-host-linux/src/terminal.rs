@@ -2159,19 +2159,23 @@ fn show_clipboard_toast(overlay: &gtk::Overlay) {
     let provider = gtk::CssProvider::new();
     provider.load_from_data(
         "box.limux-toast { \
-            background: rgba(45, 45, 45, 0.95); \
+            background: rgba(28, 28, 32, 0.96); \
             color: white; \
-            border-radius: 6px; \
+            border: 1px solid alpha(@accent_bg_color, 0.45); \
+            border-radius: 8px; \
             padding: 6px 14px; \
             font-size: 12px; \
+            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45), \
+                        0 0 14px alpha(@accent_bg_color, 0.28); \
         } \
         box.limux-toast label { color: white; } \
         box.limux-toast button { \
-            color: rgba(255,255,255,0.5); \
+            color: rgba(255,255,255,0.55); \
             border: none; \
             background: none; \
             min-height: 0; min-width: 0; \
             padding: 0 2px; \
+            transition: color 150ms ease; \
         } \
         box.limux-toast button:hover { color: white; }",
     );

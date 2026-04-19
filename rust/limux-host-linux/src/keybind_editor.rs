@@ -52,10 +52,12 @@ pub const KEYBIND_EDITOR_CSS: &str = r#"
 .limux-keybind-capture {
     min-width: 168px;
     padding: 8px 12px;
+    transition: border-color 150ms ease, box-shadow 180ms ease;
 }
 .limux-keybind-capture-listening {
     border-color: @accent_bg_color;
-    box-shadow: inset 0 0 0 1px @accent_bg_color;
+    box-shadow: inset 0 0 0 1px @accent_bg_color,
+                0 0 12px alpha(@accent_bg_color, 0.4);
 }
 .limux-keybind-error {
     color: @error_color;
