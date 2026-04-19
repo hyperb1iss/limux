@@ -585,6 +585,9 @@ const BASE_CSS: &str = r#"
     color: @window_fg_color;
     border-right: 1px solid alpha(@window_fg_color, 0.08);
 }
+.limux-main-split > separator {
+    background-color: @window_bg_color;
+}
 .limux-sidebar-row-box {
     padding: 8px 6px 8px 3px;
     border-radius: 6px;
@@ -918,6 +921,7 @@ pub fn build_window(app: &adw::Application) {
         .start_child(&sidebar)
         .end_child(&stack)
         .build();
+    main_paned.add_css_class("limux-main-split");
 
     let vbox = gtk::Box::new(gtk::Orientation::Vertical, 0);
     if let Some(ref header) = header {
@@ -4404,6 +4408,7 @@ mod tests {
         assert!(BASE_CSS.contains(".limux-host-entry"));
         assert!(BASE_CSS.contains(".limux-host-entry text"));
         assert!(BASE_CSS.contains(".limux-host-entry text placeholder"));
+        assert!(BASE_CSS.contains(".limux-main-split > separator"));
         assert!(BASE_CSS.contains("caret-color: currentColor;"));
     }
 
