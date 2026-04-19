@@ -1553,10 +1553,15 @@ fn apply_pin_visuals(tab_button: &gtk::Box, pinned: bool) {
 // ---------------------------------------------------------------------------
 
 fn new_tab_title_label(title: &str) -> gtk::Label {
+    // Pin width_chars == max_width_chars so the tab strip stays stable as
+    // shell OSC title sequences change; short titles sit left-aligned with
+    // trailing room, long titles ellipsize in place instead of reflowing.
     let label = gtk::Label::builder()
         .label(title)
         .ellipsize(gtk::pango::EllipsizeMode::End)
-        .max_width_chars(20)
+        .width_chars(18)
+        .max_width_chars(18)
+        .xalign(0.0)
         .build();
     label.set_can_target(false);
     label
