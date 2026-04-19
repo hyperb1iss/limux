@@ -41,6 +41,12 @@ pub const KEYBIND_EDITOR_CSS: &str = r#"
 .limux-keybind-row {
     padding: 10px 12px;
     margin-bottom: 8px;
+    border-radius: 6px;
+    transition: background-color 150ms ease, box-shadow 180ms ease;
+}
+.limux-keybind-row:hover {
+    background-color: alpha(@accent_bg_color, 0.07);
+    box-shadow: inset 0 0 0 1px alpha(@accent_bg_color, 0.22);
 }
 .limux-keybind-action {
     font-weight: 600;
