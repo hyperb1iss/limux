@@ -199,7 +199,53 @@ fn parse_global_args() -> Result<GlobalOptions> {
 
 fn print_help() {
     println!(
-        "limux CLI\n\nUsage: limux [--socket <path>] [--json] [--id-format refs|both|uuids] <command> [args...]\n       limux\n\nRunning `limux` with no arguments launches the GTK app.\n\nCommon commands:\n  identify [--workspace <id|ref>] [--surface <id|ref>]\n  list-panels [--workspace <id|ref>]\n  list-panes [--workspace <id|ref>]\n  list-workspaces\n  surface-health [--workspace <id|ref>]\n  send [--workspace <id|ref>] [--surface <id|ref>] <text>\n  send-key [--workspace <id|ref>] [--surface <id|ref>] <key>\n  new-workspace [--cwd <path>] [--command <text>]\n  close-workspace --workspace <id|ref>\n  sidebar-state --workspace <id|ref>\n  new-surface [--workspace <id|ref>]\n  new-pane [--workspace <id|ref>] [--pane <id|ref>] [--surface <id|ref>] [--direction <left|right|up|down>] [--type <terminal|browser>] [--command <text>] [--url <url>]\n      Live GTK self-spawn currently supports terminal panes only; browser panes remain deferred.\n  rename-workspace [--workspace <id|ref>] <title>\n  rename-window [--workspace <id|ref>] <title>\n  rename-tab [--workspace <id|ref>] [--tab <id|ref>] <title>\n  read-screen [--workspace <id|ref>] [--surface <id|ref>] [--scrollback] [--lines <n>]\n  capture-pane (alias of read-screen)\n  tab-action --action <name> [--workspace <id|ref>] [--tab <id|ref>] [--title <text>] [--url <url>]\n  browser [--surface <id|ref>|<surface>] <subcommand> ...\n\nAgent integrations:\n  notify [--workspace <id|ref>] [--subtitle <text>] [--body <text>] <title>\n  hooks setup [agent] | hooks uninstall [agent] | hooks <agent> <event>\n  claude-hook | opencode-hook | gemini-hook --event <name> [--subtitle <text>] [--body <text>] [--title <text>]\n  agent-team [--agents codex,claude[,opencode,gemini]] [--cwd <path>] [--no-launch] [--dry-run]\n      Splits the active workspace into one pane per agent (caller's pane stays\n      as the orchestrator on the left, peers stack down the right), launches\n      each CLI in its pane, and writes AGENTS.md describing the <agent-msg>\n      XML protocol so peers can talk via\n      `limux send --surface <peer-surface-id> <envelope>`.\n"
+        r#"limux CLI
+
+Usage: limux [--socket <path>] [--json] [--id-format refs|both|uuids] <command> [args...]
+       limux
+
+Running `limux` with no arguments launches the GTK app.
+
+Common commands:
+  identify [--workspace <id|ref>] [--surface <id|ref>]
+  list-panels [--workspace <id|ref>]
+  list-panes [--workspace <id|ref>]
+  list-workspaces
+  surface-health [--workspace <id|ref>]
+  send [--workspace <id|ref>] [--surface <id|ref>] <text>
+  send-key [--workspace <id|ref>] [--surface <id|ref>] <key>
+  new-workspace [--cwd <path>] [--command <text>]
+  close-workspace --workspace <id|ref>
+  sidebar-state --workspace <id|ref>
+  new-surface [--workspace <id|ref>]
+  new-pane [--workspace <id|ref>] [--pane <id|ref>] [--surface <id|ref>] [--direction <left|right|up|down>] [--type <terminal|browser>] [--command <text>] [--url <url>]
+      Live GTK self-spawn currently supports terminal panes only; browser panes remain deferred.
+  rename-workspace [--workspace <id|ref>] <title>
+  rename-window [--workspace <id|ref>] <title>
+  rename-tab [--workspace <id|ref>] [--tab <id|ref>] <title>
+  read-screen [--workspace <id|ref>] [--surface <id|ref>] [--scrollback] [--lines <n>]
+  capture-pane (alias of read-screen)
+  term list [--workspace <id|ref>]
+  term open [--placement <tab|workspace|split-left|split-right|split-up|split-down>] [--cwd <path>] [--command <text>]
+  term read [--workspace <id|ref>] [--surface <id|ref>] [--screen <active|scrollback|all>] [--lines <n>]
+  term send [--workspace <id|ref>] [--surface <id|ref>] [--enter] <text>
+  term key [--workspace <id|ref>] [--surface <id|ref>] --key <key> [--mods ctrl,shift]
+  tab-action --action <name> [--workspace <id|ref>] [--tab <id|ref>] [--title <text>] [--url <url>]
+  browser [--surface <id|ref>|<surface>] <subcommand> ...
+
+Agent integrations:
+  notify [--workspace <id|ref>] [--subtitle <text>] [--body <text>] <title>
+  hooks setup [agent] | hooks uninstall [agent] | hooks <agent> <event>
+  claude-hook | opencode-hook | gemini-hook --event <name> [--subtitle <text>] [--body <text>] [--title <text>]
+  agent launch <agent> --prompt <text> [--placement split-right]
+  agent observe --surface <id> [--lines <n>]
+  agent wait --surface <id> (--text <text> | --regex <regex>)
+  agent-team [--agents codex,claude[,opencode,gemini]] [--cwd <path>] [--no-launch] [--dry-run]
+      Splits the active workspace into one pane per agent (caller's pane stays
+      as the orchestrator on the left, peers stack down the right), launches
+      each CLI in its pane, and writes AGENTS.md describing the <agent-msg>
+      XML protocol so peers can talk via
+      `limux term send --surface <peer-surface-id> --enter <envelope>`."#
     );
 }
 
@@ -399,6 +445,24 @@ fn trailing_title(args: &[String]) -> Option<String> {
             || arg == "--direction"
             || arg == "--type"
             || arg == "--lines"
+            || arg == "--screen"
+            || arg == "--format"
+            || arg == "--placement"
+            || arg == "--key"
+            || arg == "--mods"
+            || arg == "--action"
+            || arg == "--rows"
+            || arg == "--cols"
+            || arg == "--x"
+            || arg == "--y"
+            || arg == "--row"
+            || arg == "--col"
+            || arg == "--button"
+            || arg == "--unit"
+            || arg == "--region"
+            || arg == "--path"
+            || arg == "--interval-ms"
+            || arg == "--regex"
             || arg == "--timeout"
             || arg == "--timeout-ms"
             || arg == "--name"
@@ -406,6 +470,7 @@ fn trailing_title(args: &[String]) -> Option<String> {
             || arg == "--subtitle"
             || arg == "--body"
             || arg == "--message"
+            || arg == "--prompt"
             || arg == "--event"
             || arg == "--agents"
             || arg == "--selector"
@@ -443,6 +508,60 @@ fn wait_signal_path(name: &str) -> PathBuf {
         })
         .collect();
     PathBuf::from(format!("/tmp/limux-wait-for-{}.sig", sanitized))
+}
+
+fn parse_mod_list(raw: Option<String>) -> Vec<Value> {
+    raw.unwrap_or_default()
+        .split(',')
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(|value| Value::String(value.to_string()))
+        .collect()
+}
+
+fn parse_positive_u64_arg(args: &[String], name: &str) -> Result<Option<u64>> {
+    let Some(value) = parse_opt(args, name) else {
+        return Ok(None);
+    };
+    let parsed = value
+        .parse::<u64>()
+        .with_context(|| format!("{name} must be a positive integer"))?;
+    if parsed == 0 {
+        bail!("{name} must be greater than 0");
+    }
+    Ok(Some(parsed))
+}
+
+fn parse_u64_arg(args: &[String], name: &str) -> Result<Option<u64>> {
+    let Some(value) = parse_opt(args, name) else {
+        return Ok(None);
+    };
+    value
+        .parse::<u64>()
+        .with_context(|| format!("{name} must be a non-negative integer"))
+        .map(Some)
+}
+
+fn parse_f64_arg(args: &[String], name: &str) -> Result<Option<f64>> {
+    let Some(value) = parse_opt(args, name) else {
+        return Ok(None);
+    };
+    value
+        .parse::<f64>()
+        .with_context(|| format!("{name} must be a number"))
+        .map(Some)
+}
+
+fn absolute_path_arg(raw: &str) -> Result<String> {
+    let path = PathBuf::from(raw);
+    let path = if path.is_absolute() {
+        path
+    } else {
+        env::current_dir()
+            .context("failed to resolve current directory")?
+            .join(path)
+    };
+    Ok(path.to_string_lossy().to_string())
 }
 
 fn read_json_map(path: &str) -> BTreeMap<String, String> {
@@ -1948,6 +2067,103 @@ fn agent_launch_command(agent: &str) -> Option<(&'static str, String)> {
     }
 }
 
+fn agent_prompt_command(
+    agent: &str,
+    prompt: Option<String>,
+    exec: bool,
+) -> Result<(String, String)> {
+    let (name, base) = agent_launch_command(agent)
+        .ok_or_else(|| anyhow!("agent launch: unknown agent '{agent}'"))?;
+    let Some(prompt) = prompt.filter(|value| !value.trim().is_empty()) else {
+        return Ok((name.to_string(), base));
+    };
+    let quoted = shell_single_quote(&prompt);
+    let command = match (name, exec) {
+        ("codex", true) => format!("{base} exec {quoted}"),
+        ("claude", true) => format!("{base} -p {quoted}"),
+        _ => format!("{base} {quoted}"),
+    };
+    Ok((name.to_string(), command))
+}
+
+async fn run_agent(
+    client: &mut Client,
+    args: &[String],
+    json_output: bool,
+) -> Result<CommandOutput> {
+    let Some(subcommand) = args.first().map(String::as_str) else {
+        bail!("agent requires a subcommand");
+    };
+    let agent_args = &args[1..];
+
+    match subcommand {
+        "launch" => {
+            let agent = parse_opt(agent_args, "--agent")
+                .or_else(|| positional_arg(agent_args, 0))
+                .ok_or_else(|| anyhow!("agent launch requires an agent name"))?;
+            let prompt = parse_opt(agent_args, "--prompt").or_else(|| trailing_title(agent_args));
+            let (agent_name, command) =
+                agent_prompt_command(&agent, prompt, parse_flag(agent_args, "--exec"))?;
+            let mut term_args = vec![
+                "open".to_string(),
+                "--placement".to_string(),
+                parse_opt(agent_args, "--placement").unwrap_or_else(|| "split-right".to_string()),
+                "--command".to_string(),
+                command,
+            ];
+            for flag in ["--workspace", "--pane", "--surface", "--cwd", "--title"] {
+                if let Some(value) = parse_opt(agent_args, flag) {
+                    term_args.push(flag.to_string());
+                    term_args.push(value);
+                }
+            }
+            let mut output = run_term(client, &term_args, true).await?;
+            if let CommandOutput::Json(payload) = &mut output {
+                if let Some(map) = payload.as_object_mut() {
+                    map.insert("agent".to_string(), Value::String(agent_name));
+                }
+            }
+            if json_output {
+                Ok(output)
+            } else if let CommandOutput::Json(payload) = output {
+                let handle = handle_from_payload(&payload, "surface_id", "surface_ref");
+                Ok(CommandOutput::Text(format!("OK {}", handle.trim())))
+            } else {
+                Ok(output)
+            }
+        }
+        "observe" => {
+            let mut term_args = vec!["read".to_string()];
+            for flag in ["--workspace", "--surface", "--screen", "--lines"] {
+                if let Some(value) = parse_opt(agent_args, flag) {
+                    term_args.push(flag.to_string());
+                    term_args.push(value);
+                }
+            }
+            run_term(client, &term_args, json_output).await
+        }
+        "wait" => {
+            let mut term_args = vec!["wait".to_string()];
+            for flag in [
+                "--workspace",
+                "--surface",
+                "--screen",
+                "--text",
+                "--regex",
+                "--timeout-ms",
+                "--interval-ms",
+            ] {
+                if let Some(value) = parse_opt(agent_args, flag) {
+                    term_args.push(flag.to_string());
+                    term_args.push(value);
+                }
+            }
+            run_term(client, &term_args, json_output).await
+        }
+        _ => bail!("unknown agent subcommand: {}", subcommand),
+    }
+}
+
 async fn run_agent_team(client: &mut Client, args: &[String]) -> Result<Value> {
     // Parse --agents codex,claude (default: codex,claude).
     let agents_raw = parse_opt(args, "--agents").unwrap_or_else(|| "codex,claude".to_string());
@@ -2237,7 +2453,7 @@ fn build_agents_md(
          shell, including the agent's own terminal — `limux` is on PATH):\n\n",
     );
     out.push_str("```bash\n");
-    out.push_str("limux send --surface <peer-surface-id> $'<agent-msg from=\"<me>\" to=\"<peer>\" id=\"<uuid>\" ts=\"<iso8601>\">\\n<body/>\\n</agent-msg>\\n'\n");
+    out.push_str("limux term send --surface <peer-surface-id> --enter $'<agent-msg from=\"<me>\" to=\"<peer>\" id=\"<uuid>\" ts=\"<iso8601>\">\\n<body/>\\n</agent-msg>'\n");
     out.push_str("```\n\n");
     out.push_str(
         "The message appears at the peer's prompt as plain stdin, so the\n\
@@ -2266,7 +2482,7 @@ fn build_agents_md(
     out.push_str("### Replying\n\n");
     out.push_str("Reply with the envelope reversed and `reply-to` set to the original `id`:\n\n");
     out.push_str("```bash\n");
-    out.push_str("limux send --surface <orig-sender-surface-id> $'<agent-msg from=\"claude\" to=\"codex\" id=\"<new-uuid>\" reply-to=\"<orig-uuid>\" ts=\"<iso8601>\">\\n<response>...</response>\\n</agent-msg>\\n'\n");
+    out.push_str("limux term send --surface <orig-sender-surface-id> --enter $'<agent-msg from=\"claude\" to=\"codex\" id=\"<new-uuid>\" reply-to=\"<orig-uuid>\" ts=\"<iso8601>\">\\n<response>...</response>\\n</agent-msg>'\n");
     out.push_str("```\n\n");
 
     out.push_str("## Pinging the human\n\n");
@@ -2285,18 +2501,18 @@ fn build_agents_md(
          - `LIMUX_SURFACE_ID` — this pane's surface id (this is your `from`)\n\
          - `LIMUX_PANE_ID`, `LIMUX_TAB_ID`\n\
          - `LIMUX_SOCKET` — the control socket path\n\n\
-         This means `limux identify`, `limux send` (with `--surface`), and\n\
-         `limux notify` all auto-target the right thing with no flags needed\n\
+         This means `limux identify`, `limux term send` (with `--surface`),\n\
+         and `limux notify` all auto-target the right thing with no flags needed\n\
          from inside the agent's own terminal.\n\n",
     );
 
     out.push_str("## Splitting your own pane\n\n");
     out.push_str("If you need a scratch terminal next to you, split your own pane:\n\n");
     out.push_str("```bash\n");
-    out.push_str("limux new-pane --direction right --command bash\n");
+    out.push_str("limux term open --placement split-right --command bash\n");
     out.push_str("```\n\n");
     out.push_str(
-        "`new-pane` reads `LIMUX_WORKSPACE_ID`, `LIMUX_SURFACE_ID`, and\n\
+        "`term open` reads `LIMUX_WORKSPACE_ID`, `LIMUX_SURFACE_ID`, and\n\
          `LIMUX_PANE_ID`, so it splits your current pane even if GTK focus has\n\
          moved elsewhere. Live GTK self-spawn currently supports terminal\n\
          panes only; browser pane creation is deferred.\n\n",
@@ -2428,7 +2644,7 @@ async fn run_new_pane(client: &mut Client, args: &[String]) -> Result<Value> {
     // `pane.create` contract shared with the core dispatcher and live GTK host:
     // direction/type are validated by the server, and responses keep
     // pane_id/pane_ref/surface_id/surface_ref. Inside a Limux terminal,
-    // LIMUX_* defaults make `limux new-pane --command claude` split the
+    // LIMUX_* defaults make `limux term open --command claude` split the
     // caller's pane; outside Limux, omitting workspace preserves active-focus
     // server behavior.
     let (workspace, params) = build_new_pane_request(args, env_opt);
@@ -2436,14 +2652,15 @@ async fn run_new_pane(client: &mut Client, args: &[String]) -> Result<Value> {
 }
 
 async fn run_read_screen(client: &mut Client, args: &[String]) -> Result<Value> {
-    if let Some(lines) = parse_opt(args, "--lines") {
-        if lines.parse::<u64>().unwrap_or(0) == 0 {
-            bail!("--lines must be greater than 0");
-        }
-    }
-
     let workspace = parse_opt(args, "--workspace");
     let surface = parse_opt(args, "--surface");
+    let lines = parse_positive_u64_arg(args, "--lines")?;
+    let screen = if parse_flag(args, "--scrollback") {
+        Some("scrollback".to_string())
+    } else {
+        parse_opt(args, "--screen")
+    };
+
     let mut params = Map::new();
     if let Some(workspace) = workspace {
         params.insert("workspace_id".to_string(), Value::String(workspace));
@@ -2451,10 +2668,460 @@ async fn run_read_screen(client: &mut Client, args: &[String]) -> Result<Value> 
     if let Some(surface) = surface {
         params.insert("surface_id".to_string(), Value::String(surface));
     }
+    if let Some(lines) = lines {
+        params.insert("lines".to_string(), json!(lines));
+    }
+    if let Some(screen) = screen {
+        params.insert("screen".to_string(), Value::String(screen));
+    }
 
     client
         .call("surface.read_text", Value::Object(params))
         .await
+}
+
+async fn run_term(
+    client: &mut Client,
+    args: &[String],
+    json_output: bool,
+) -> Result<CommandOutput> {
+    let Some(subcommand) = args.first().map(String::as_str) else {
+        bail!("term requires a subcommand");
+    };
+    let term_args = &args[1..];
+
+    match subcommand {
+        "list" => {
+            let workspace = parse_opt(term_args, "--workspace")
+                .or_else(|| env::var("LIMUX_WORKSPACE_ID").ok())
+                .filter(|value| !value.is_empty());
+            let payload =
+                call_in_workspace_scope(client, workspace, "terminal.list", json!({})).await?;
+            if json_output {
+                Ok(CommandOutput::Json(payload))
+            } else {
+                Ok(CommandOutput::Text(render_list_text(
+                    "surface-health",
+                    &payload,
+                )))
+            }
+        }
+        "open" => {
+            let workspace = parse_opt(term_args, "--workspace")
+                .or_else(|| env::var("LIMUX_WORKSPACE_ID").ok())
+                .filter(|value| !value.is_empty());
+            let mut params = Map::new();
+            params.insert(
+                "placement".to_string(),
+                Value::String(
+                    parse_opt(term_args, "--placement")
+                        .unwrap_or_else(|| "split-right".to_string()),
+                ),
+            );
+            if let Some(surface) =
+                parse_opt(term_args, "--surface").or_else(|| env::var("LIMUX_SURFACE_ID").ok())
+            {
+                if !surface.is_empty() {
+                    params.insert("surface_id".to_string(), Value::String(surface));
+                }
+            }
+            if let Some(pane) =
+                parse_opt(term_args, "--pane").or_else(|| env::var("LIMUX_PANE_ID").ok())
+            {
+                if !pane.is_empty() {
+                    params.insert("pane_id".to_string(), Value::String(pane));
+                }
+            }
+            if let Some(cwd) = parse_opt(term_args, "--cwd") {
+                params.insert("cwd".to_string(), Value::String(cwd));
+            }
+            if let Some(command) = parse_opt(term_args, "--command") {
+                params.insert("command".to_string(), Value::String(command));
+            }
+            if let Some(title) = parse_opt(term_args, "--title") {
+                params.insert("title".to_string(), Value::String(title));
+            }
+
+            let payload =
+                call_in_workspace_scope(client, workspace, "terminal.open", Value::Object(params))
+                    .await?;
+            if json_output {
+                Ok(CommandOutput::Json(payload))
+            } else {
+                let handle = handle_from_payload(&payload, "surface_id", "surface_ref");
+                Ok(CommandOutput::Text(format!("OK {}", handle.trim())))
+            }
+        }
+        "read" => {
+            let payload = run_read_screen(client, term_args).await?;
+            if json_output {
+                Ok(CommandOutput::Json(payload))
+            } else {
+                Ok(CommandOutput::Text(
+                    get_string(&payload, &["text"]).unwrap_or_default(),
+                ))
+            }
+        }
+        "send" => {
+            let workspace = parse_opt(term_args, "--workspace")
+                .or_else(|| env::var("LIMUX_WORKSPACE_ID").ok())
+                .filter(|value| !value.is_empty());
+            let surface = parse_opt(term_args, "--surface").filter(|value| !value.is_empty());
+            let mut text =
+                trailing_title(term_args).ok_or_else(|| anyhow!("term send requires text"))?;
+            if parse_flag(term_args, "--enter") {
+                text.push('\n');
+            }
+
+            let mut params = Map::new();
+            params.insert("text".to_string(), Value::String(text));
+            if let Some(surface) = surface {
+                params.insert("surface_id".to_string(), Value::String(surface));
+            }
+
+            let payload = call_in_workspace_scope(
+                client,
+                workspace,
+                "terminal.send_text",
+                Value::Object(params),
+            )
+            .await?;
+            if json_output {
+                Ok(CommandOutput::Json(payload))
+            } else {
+                let handle = handle_from_payload(&payload, "surface_id", "surface_ref");
+                Ok(CommandOutput::Text(format!("OK {}", handle.trim())))
+            }
+        }
+        "key" => {
+            let workspace = parse_opt(term_args, "--workspace")
+                .or_else(|| env::var("LIMUX_WORKSPACE_ID").ok())
+                .filter(|value| !value.is_empty());
+            let surface = parse_opt(term_args, "--surface").filter(|value| !value.is_empty());
+            let key = parse_opt(term_args, "--key")
+                .or_else(|| trailing_title(term_args))
+                .ok_or_else(|| anyhow!("term key requires --key"))?;
+            let mut params = Map::new();
+            params.insert("key".to_string(), Value::String(key));
+            let mods = parse_mod_list(parse_opt(term_args, "--mods"));
+            if !mods.is_empty() {
+                params.insert("mods".to_string(), Value::Array(mods));
+            }
+            if let Some(action) = parse_opt(term_args, "--action") {
+                params.insert("action".to_string(), Value::String(action));
+            }
+            if let Some(surface) = surface {
+                params.insert("surface_id".to_string(), Value::String(surface));
+            }
+
+            let payload = call_in_workspace_scope(
+                client,
+                workspace,
+                "terminal.send_key",
+                Value::Object(params),
+            )
+            .await?;
+            if json_output {
+                Ok(CommandOutput::Json(payload))
+            } else {
+                let handle = handle_from_payload(&payload, "surface_id", "surface_ref");
+                Ok(CommandOutput::Text(format!("OK {}", handle.trim())))
+            }
+        }
+        "snapshot" => {
+            let workspace = parse_opt(term_args, "--workspace")
+                .or_else(|| env::var("LIMUX_WORKSPACE_ID").ok())
+                .filter(|value| !value.is_empty());
+            let mut params = Map::new();
+            if let Some(surface) = parse_opt(term_args, "--surface") {
+                params.insert("surface_id".to_string(), Value::String(surface));
+            }
+            if let Some(screen) = parse_opt(term_args, "--screen") {
+                params.insert("screen".to_string(), Value::String(screen));
+            }
+            params.insert(
+                "format".to_string(),
+                Value::String(
+                    parse_opt(term_args, "--format").unwrap_or_else(|| "cells".to_string()),
+                ),
+            );
+            let payload = call_in_workspace_scope(
+                client,
+                workspace,
+                "terminal.snapshot",
+                Value::Object(params),
+            )
+            .await?;
+            if json_output {
+                Ok(CommandOutput::Json(payload))
+            } else {
+                Ok(CommandOutput::Text(
+                    get_string(&payload, &["text"]).unwrap_or_default(),
+                ))
+            }
+        }
+        "click" | "mouse" => {
+            let workspace = parse_opt(term_args, "--workspace")
+                .or_else(|| env::var("LIMUX_WORKSPACE_ID").ok())
+                .filter(|value| !value.is_empty());
+            let surface = parse_opt(term_args, "--surface").filter(|value| !value.is_empty());
+            let mut params = Map::new();
+            if let Some(surface) = surface {
+                params.insert("surface_id".to_string(), Value::String(surface));
+            }
+            if let Some(row) = parse_u64_arg(term_args, "--row")? {
+                params.insert("row".to_string(), json!(row));
+            }
+            if let Some(col) = parse_u64_arg(term_args, "--col")? {
+                params.insert("col".to_string(), json!(col));
+            }
+            if let Some(x) = parse_f64_arg(term_args, "--x")? {
+                params.insert("x".to_string(), json!(x));
+            }
+            if let Some(y) = parse_f64_arg(term_args, "--y")? {
+                params.insert("y".to_string(), json!(y));
+            }
+            params.insert(
+                "button".to_string(),
+                Value::String(
+                    parse_opt(term_args, "--button").unwrap_or_else(|| "left".to_string()),
+                ),
+            );
+            params.insert(
+                "action".to_string(),
+                Value::String(if subcommand == "click" {
+                    "click".to_string()
+                } else {
+                    parse_opt(term_args, "--action").unwrap_or_else(|| "click".to_string())
+                }),
+            );
+            let mods = parse_mod_list(parse_opt(term_args, "--mods"));
+            if !mods.is_empty() {
+                params.insert("mods".to_string(), Value::Array(mods));
+            }
+            let payload = call_in_workspace_scope(
+                client,
+                workspace,
+                "terminal.send_mouse",
+                Value::Object(params),
+            )
+            .await?;
+            if json_output {
+                Ok(CommandOutput::Json(payload))
+            } else {
+                Ok(CommandOutput::Text("OK".to_string()))
+            }
+        }
+        "scroll" => {
+            let workspace = parse_opt(term_args, "--workspace")
+                .or_else(|| env::var("LIMUX_WORKSPACE_ID").ok())
+                .filter(|value| !value.is_empty());
+            let mut params = Map::new();
+            if let Some(surface) = parse_opt(term_args, "--surface") {
+                params.insert("surface_id".to_string(), Value::String(surface));
+            }
+            if let Some(x) = parse_f64_arg(term_args, "--x")? {
+                params.insert("x".to_string(), json!(x));
+            }
+            if let Some(y) = parse_f64_arg(term_args, "--y")? {
+                params.insert("y".to_string(), json!(y));
+            }
+            if let Some(unit) = parse_opt(term_args, "--unit") {
+                params.insert("unit".to_string(), Value::String(unit));
+            }
+            let mods = parse_mod_list(parse_opt(term_args, "--mods"));
+            if !mods.is_empty() {
+                params.insert("mods".to_string(), Value::Array(mods));
+            }
+            let payload = call_in_workspace_scope(
+                client,
+                workspace,
+                "terminal.send_scroll",
+                Value::Object(params),
+            )
+            .await?;
+            if json_output {
+                Ok(CommandOutput::Json(payload))
+            } else {
+                Ok(CommandOutput::Text("OK".to_string()))
+            }
+        }
+        "resize" => {
+            let workspace = parse_opt(term_args, "--workspace")
+                .or_else(|| env::var("LIMUX_WORKSPACE_ID").ok())
+                .filter(|value| !value.is_empty());
+            let rows = parse_positive_u64_arg(term_args, "--rows")?
+                .ok_or_else(|| anyhow!("term resize requires --rows"))?;
+            let cols = parse_positive_u64_arg(term_args, "--cols")?
+                .ok_or_else(|| anyhow!("term resize requires --cols"))?;
+            let mut params = Map::new();
+            params.insert("rows".to_string(), json!(rows));
+            params.insert("cols".to_string(), json!(cols));
+            if let Some(surface) = parse_opt(term_args, "--surface") {
+                params.insert("surface_id".to_string(), Value::String(surface));
+            }
+            let payload = call_in_workspace_scope(
+                client,
+                workspace,
+                "terminal.resize",
+                Value::Object(params),
+            )
+            .await?;
+            if json_output {
+                Ok(CommandOutput::Json(payload))
+            } else {
+                Ok(CommandOutput::Text("OK".to_string()))
+            }
+        }
+        "focus" => {
+            let workspace = parse_opt(term_args, "--workspace")
+                .or_else(|| env::var("LIMUX_WORKSPACE_ID").ok())
+                .filter(|value| !value.is_empty());
+            let mut params = Map::new();
+            if let Some(surface) = parse_opt(term_args, "--surface") {
+                params.insert("surface_id".to_string(), Value::String(surface));
+            }
+            if parse_flag(term_args, "--no-raise") {
+                params.insert("raise_window".to_string(), Value::Bool(false));
+            }
+            let payload =
+                call_in_workspace_scope(client, workspace, "terminal.focus", Value::Object(params))
+                    .await?;
+            if json_output {
+                Ok(CommandOutput::Json(payload))
+            } else {
+                Ok(CommandOutput::Text("OK".to_string()))
+            }
+        }
+        "close" => {
+            let workspace = parse_opt(term_args, "--workspace")
+                .or_else(|| env::var("LIMUX_WORKSPACE_ID").ok())
+                .filter(|value| !value.is_empty());
+            let mut params = Map::new();
+            if let Some(surface) = parse_opt(term_args, "--surface") {
+                params.insert("surface_id".to_string(), Value::String(surface));
+            }
+            if parse_flag(term_args, "--force") {
+                params.insert("force".to_string(), Value::Bool(true));
+            }
+            let payload =
+                call_in_workspace_scope(client, workspace, "terminal.close", Value::Object(params))
+                    .await?;
+            if json_output {
+                Ok(CommandOutput::Json(payload))
+            } else {
+                Ok(CommandOutput::Text("OK".to_string()))
+            }
+        }
+        "screenshot" => {
+            let workspace = parse_opt(term_args, "--workspace")
+                .or_else(|| env::var("LIMUX_WORKSPACE_ID").ok())
+                .filter(|value| !value.is_empty());
+            let raw_path = parse_opt(term_args, "--out")
+                .or_else(|| parse_opt(term_args, "--path"))
+                .ok_or_else(|| anyhow!("term screenshot requires --out"))?;
+            let mut params = Map::new();
+            params.insert(
+                "path".to_string(),
+                Value::String(absolute_path_arg(&raw_path)?),
+            );
+            if let Some(surface) = parse_opt(term_args, "--surface") {
+                params.insert("surface_id".to_string(), Value::String(surface));
+            }
+            if let Some(region) = parse_opt(term_args, "--region") {
+                params.insert("region".to_string(), Value::String(region));
+            }
+            if parse_flag(term_args, "--include-chrome") {
+                params.insert("include_chrome".to_string(), Value::Bool(true));
+            }
+            let payload = call_in_workspace_scope(
+                client,
+                workspace,
+                "terminal.screenshot",
+                Value::Object(params),
+            )
+            .await?;
+            if json_output {
+                Ok(CommandOutput::Json(payload))
+            } else {
+                Ok(CommandOutput::Text(format!(
+                    "OK {}",
+                    get_string(&payload, &["path"]).unwrap_or(raw_path)
+                )))
+            }
+        }
+        "wait" => {
+            let workspace = parse_opt(term_args, "--workspace")
+                .or_else(|| env::var("LIMUX_WORKSPACE_ID").ok())
+                .filter(|value| !value.is_empty());
+            let surface = parse_opt(term_args, "--surface")
+                .or_else(|| env::var("LIMUX_SURFACE_ID").ok())
+                .filter(|value| !value.is_empty())
+                .ok_or_else(|| anyhow!("term wait requires --surface"))?;
+            let text_match = parse_opt(term_args, "--text");
+            let regex_match = parse_opt(term_args, "--regex");
+            if text_match.is_none() && regex_match.is_none() {
+                bail!("term wait requires --text or --regex");
+            }
+            let regex = match regex_match.as_deref() {
+                Some(pattern) => Some(regex::Regex::new(pattern).context("--regex is invalid")?),
+                None => None,
+            };
+            let timeout_ms = parse_positive_u64_arg(term_args, "--timeout-ms")?.unwrap_or(30_000);
+            let interval_ms = parse_positive_u64_arg(term_args, "--interval-ms")?.unwrap_or(100);
+            let screen = parse_opt(term_args, "--screen").unwrap_or_else(|| "active".to_string());
+            let started = Instant::now();
+            let deadline = started + Duration::from_millis(timeout_ms);
+
+            loop {
+                let mut params = Map::new();
+                params.insert("surface_id".to_string(), Value::String(surface.clone()));
+                params.insert("screen".to_string(), Value::String(screen.clone()));
+                let snapshot = call_in_workspace_scope(
+                    client,
+                    workspace.clone(),
+                    "terminal.read",
+                    Value::Object(params),
+                )
+                .await?;
+                let text = get_string(&snapshot, &["text"]).unwrap_or_default();
+                let matched = text_match
+                    .as_ref()
+                    .filter(|needle| text.contains(needle.as_str()))
+                    .map(|_| "text")
+                    .or_else(|| {
+                        regex
+                            .as_ref()
+                            .filter(|pattern| pattern.is_match(&text))
+                            .map(|_| "regex")
+                    });
+
+                if let Some(kind) = matched {
+                    let elapsed_ms = started.elapsed().as_millis() as u64;
+                    let mut result = Map::new();
+                    result.insert("ok".to_string(), Value::Bool(true));
+                    result.insert("matched".to_string(), Value::String(kind.to_string()));
+                    result.insert("surface_id".to_string(), Value::String(surface));
+                    result.insert("elapsed_ms".to_string(), json!(elapsed_ms));
+                    result.insert("snapshot".to_string(), snapshot);
+                    let payload = Value::Object(result);
+                    if json_output {
+                        return Ok(CommandOutput::Json(payload));
+                    }
+                    return Ok(CommandOutput::Text(format!(
+                        "OK matched={} elapsed_ms={}",
+                        kind, elapsed_ms
+                    )));
+                }
+
+                if Instant::now() >= deadline {
+                    bail!("timeout waiting for terminal condition");
+                }
+                tokio::time::sleep(Duration::from_millis(interval_ms)).await;
+            }
+        }
+        _ => bail!("unknown term subcommand: {}", subcommand),
+    }
 }
 
 async fn run_rename_workspace_like(
@@ -3553,6 +4220,8 @@ async fn execute_command(client: &mut Client, opts: &GlobalOptions) -> Result<Co
                 CommandOutput::Text(get_string(&payload, &["text"]).unwrap_or_default())
             }
         }
+        "term" => return run_term(client, args, opts.json_output).await,
+        "agent" => return run_agent(client, args, opts.json_output).await,
         "browser" => return run_browser(client, args, opts.json_output).await,
         "open-browser" => {
             let mut bridged = vec!["open".to_string()];
@@ -3937,6 +4606,28 @@ mod agent_team_tests {
     }
 
     #[test]
+    fn agent_prompt_command_quotes_prompts_and_exec_modes() {
+        let (agent, command) =
+            agent_prompt_command("claude", Some("review Bliss's diff".to_string()), false)
+                .expect("claude launch should build");
+        assert_eq!(agent, "claude");
+        assert_eq!(command, "claude 'review Bliss'\\''s diff'");
+
+        let (_, command) = agent_prompt_command("codex", Some("run tests".to_string()), true)
+            .expect("codex exec launch should build");
+        assert_eq!(command, "codex exec 'run tests'");
+    }
+
+    #[test]
+    fn nonnegative_parser_accepts_zero_for_cell_coordinates() {
+        let args = vec!["--row".to_string(), "0".to_string()];
+        assert_eq!(
+            parse_u64_arg(&args, "--row").expect("row should parse"),
+            Some(0)
+        );
+    }
+
+    #[test]
     fn agents_md_contains_protocol_and_peers() {
         let peers = vec![
             (
@@ -3974,9 +4665,9 @@ mod agent_team_tests {
         assert!(md.contains("| `codex` | `10` | `10:tab-a` | `codex` |"));
         assert!(md.contains("| `claude` | `11` | `11:tab-a` | `claude` |"));
 
-        // Protocol envelope spec uses --surface, not --workspace
+        // Protocol envelope spec uses --surface, not --workspace.
         assert!(md.contains("<agent-msg from=\"codex\" to=\"claude\""));
-        assert!(md.contains("limux send --surface"));
+        assert!(md.contains("limux term send --surface"));
         assert!(!md.contains("limux send --workspace"));
         assert!(md.contains("reply-to"));
 
@@ -3984,8 +4675,8 @@ mod agent_team_tests {
         assert!(md.contains("limux notify"));
         assert!(md.contains("LIMUX_WORKSPACE_ID"));
         assert!(md.contains("LIMUX_SURFACE_ID"));
-        assert!(md.contains("limux new-pane --direction right --command bash"));
-        assert!(md.contains("Live GTK self-spawn currently supports terminal"));
+        assert!(md.contains("limux term open --placement split-right --command bash"));
+        assert!(md.contains("term open` reads `LIMUX_WORKSPACE_ID"));
     }
 }
 

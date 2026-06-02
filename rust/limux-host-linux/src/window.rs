@@ -14,7 +14,7 @@ use libadwaita as adw;
 use crate::app_config;
 use crate::control_bridge::{
     BridgeError, ControlCommand, PaneCreateDirection as BridgePaneCreateDirection, PaneCreateType,
-    WorkspaceTarget,
+    TerminalOpenPlacement, TerminalScreen, TerminalSnapshotFormat, WorkspaceTarget,
 };
 use crate::keybind_editor;
 use crate::layout_state::{
@@ -145,6 +145,69 @@ fn pane_create_response_payload(
         "surface_type": surface.kind,
         "ok": true,
     })
+}
+
+fn terminal_read_screen(screen: &TerminalScreen) -> crate::terminal::TerminalReadScreen {
+    match screen {
+        TerminalScreen::Active => crate::terminal::TerminalReadScreen::Active,
+        TerminalScreen::Scrollback => crate::terminal::TerminalReadScreen::Scrollback,
+        TerminalScreen::All => crate::terminal::TerminalReadScreen::All,
+    }
+}
+
+fn normalize_terminal_read_text(
+    mut text: String,
+    lines: Option<u64>,
+    strip_trailing_blank_lines: bool,
+) -> String {
+    if strip_trailing_blank_lines {
+        while text
+            .lines()
+            .last()
+            .is_some_and(|line| line.trim().is_empty())
+        {
+            let trimmed = text.trim_end_matches(['\r', '\n']).to_string();
+            if trimmed == text {
+                break;
+            }
+            text = trimmed;
+        }
+    }
+
+    let Some(lines) = lines else {
+        return text;
+    };
+    let all_lines = text.lines().collect::<Vec<_>>();
+    let keep = lines.min(all_lines.len() as u64) as usize;
+    all_lines[all_lines.len().saturating_sub(keep)..].join("\n")
+}
+
+fn terminal_cells_from_text(text: &str, rows: u16, cols: u16) -> serde_json::Value {
+    let row_count = rows as usize;
+    let col_count = cols as usize;
+    let mut rendered_rows = text.lines().collect::<Vec<_>>();
+    if rendered_rows.len() > row_count {
+        rendered_rows = rendered_rows[rendered_rows.len() - row_count..].to_vec();
+    }
+
+    let cells = (0..row_count)
+        .map(|row| {
+            let line = rendered_rows.get(row).copied().unwrap_or("");
+            let mut chars = line.chars();
+            let row_cells = (0..col_count)
+                .map(|_| {
+                    let text = chars.next().map(|ch| ch.to_string()).unwrap_or_default();
+                    serde_json::json!({
+                        "text": text,
+                        "width": 1,
+                    })
+                })
+                .collect::<Vec<_>>();
+            serde_json::Value::Array(row_cells)
+        })
+        .collect::<Vec<_>>();
+
+    serde_json::Value::Array(cells)
 }
 
 fn send_pane_create_response_after_command(
@@ -625,6 +688,14 @@ fn surface_health_row(
     let mut row = serde_json::Map::new();
     row.insert("index".to_string(), serde_json::json!(index));
     row.insert(
+        "workspace_id".to_string(),
+        serde_json::Value::String(workspace.id.clone()),
+    );
+    row.insert(
+        "workspace_ref".to_string(),
+        serde_json::Value::String(workspace_ref(&workspace.id)),
+    );
+    row.insert(
         "id".to_string(),
         serde_json::Value::String(surface.surface_id.clone()),
     );
@@ -640,6 +711,12 @@ fn surface_health_row(
         "surface_ref".to_string(),
         serde_json::Value::String(surface_ref(&surface.surface_id)),
     );
+    if let Some((_pane, tab_id)) = surface.surface_id.split_once(':') {
+        row.insert(
+            "tab_id".to_string(),
+            serde_json::Value::String(tab_id.to_string()),
+        );
+    }
     row.insert(
         "pane_id".to_string(),
         serde_json::Value::String(surface.pane_id.to_string()),
@@ -652,10 +729,24 @@ fn surface_health_row(
         "type".to_string(),
         serde_json::Value::String(surface.kind.clone()),
     );
+    row.insert(
+        "title".to_string(),
+        serde_json::Value::String(surface.title.clone()),
+    );
+    if let Some(cwd) = surface.cwd.clone().filter(|cwd| !cwd.is_empty()) {
+        row.insert("cwd".to_string(), serde_json::Value::String(cwd));
+    }
+    if let Some(uri) = surface.uri.clone().filter(|uri| !uri.is_empty()) {
+        row.insert("uri".to_string(), serde_json::Value::String(uri));
+    }
     let focused = focused_surface_id.as_deref() == Some(surface.surface_id.as_str());
     row.insert("focused".to_string(), serde_json::Value::Bool(focused));
     row.insert(
         "selected".to_string(),
+        serde_json::Value::Bool(surface.selected),
+    );
+    row.insert(
+        "active".to_string(),
         serde_json::Value::Bool(surface.selected),
     );
     row.insert("in_window".to_string(), serde_json::Value::Bool(true));
@@ -679,6 +770,7 @@ fn surface_health_row(
                 serde_json::Value::Bool(health.process_exited),
             );
             row.insert("columns".to_string(), serde_json::json!(health.columns));
+            row.insert("cols".to_string(), serde_json::json!(health.columns));
             row.insert("rows".to_string(), serde_json::json!(health.rows));
             row.insert("width_px".to_string(), serde_json::json!(health.width_px));
             row.insert("height_px".to_string(), serde_json::json!(health.height_px));
@@ -714,6 +806,39 @@ fn surface_health_payload(
     }
 
     Ok(serde_json::json!({ "surfaces": surfaces }))
+}
+
+fn terminal_handle_payload(
+    state: &State,
+    target: &WorkspaceTarget,
+    surface_hint: Option<&str>,
+) -> Result<(serde_json::Value, crate::terminal::TerminalHandle), BridgeError> {
+    let resolved = {
+        let app_state = state.borrow();
+        workspace_index_for_target(&app_state, target)
+    };
+
+    let Some(index) = resolved else {
+        return Err(BridgeError::not_found("workspace not found"));
+    };
+
+    let target = {
+        let app_state = state.borrow();
+        let workspace = &app_state.workspaces[index];
+        pane::terminal_handle_for_root(&workspace.root, surface_hint).map(|(surface_id, handle)| {
+            (
+                serde_json::json!({
+                    "workspace_id": workspace.id.as_str(),
+                    "workspace_ref": workspace_ref(&workspace.id),
+                    "surface_id": surface_id.as_str(),
+                    "surface_ref": surface_ref(&surface_id),
+                }),
+                handle,
+            )
+        })
+    };
+
+    target.ok_or_else(|| BridgeError::not_found("terminal surface not found"))
 }
 
 #[derive(Clone)]
@@ -4056,6 +4181,215 @@ fn handle_control_command(state: &State, command: ControlCommand) {
 
             let _ = reply.send(Ok(result));
         }
+        ControlCommand::OpenTerminal { request, reply } => match request.placement {
+            TerminalOpenPlacement::Workspace => {
+                let home = dirs::home_dir()
+                    .map(|path| path.to_string_lossy().to_string())
+                    .unwrap_or_default();
+                let folder_path = request.cwd.as_deref().unwrap_or(&home);
+                let title = request.title.unwrap_or_else(|| {
+                    std::path::Path::new(folder_path)
+                        .file_name()
+                        .map(|name| name.to_string_lossy().to_string())
+                        .filter(|name| !name.is_empty())
+                        .unwrap_or_else(|| "workspace".to_string())
+                });
+
+                create_workspace_with_folder(state, &title, folder_path);
+
+                let Some(mut response) = focused_surface_payload(state) else {
+                    let _ = reply.send(Err(BridgeError::internal(
+                        "terminal.open workspace did not produce a terminal surface",
+                    )));
+                    return;
+                };
+                if let Some(map) = response.as_object_mut() {
+                    map.insert(
+                        "placement".to_string(),
+                        serde_json::Value::String("workspace".to_string()),
+                    );
+                    map.insert("ok".to_string(), serde_json::Value::Bool(true));
+                }
+
+                if let (Some(command), Some(surface_id)) = (
+                    request.command,
+                    response
+                        .get("surface_id")
+                        .and_then(|value| value.as_str())
+                        .map(ToOwned::to_owned),
+                ) {
+                    let pane_widget = {
+                        let app_state = state.borrow();
+                        app_state
+                            .active_workspace()
+                            .map(|workspace| first_leaf_pane(&workspace.root))
+                    };
+                    if let Some(pane_widget) = pane_widget {
+                        send_pane_create_response_after_command(
+                            pane_widget,
+                            surface_id,
+                            command,
+                            response,
+                            reply,
+                        );
+                        return;
+                    }
+                }
+
+                let _ = reply.send(Ok(response));
+            }
+            TerminalOpenPlacement::Tab => {
+                let source_pane_id = request
+                    .source_pane_id
+                    .as_deref()
+                    .and_then(parse_pane_handle);
+                if request.source_pane_id.is_some() && source_pane_id.is_none() {
+                    let _ = reply.send(Err(BridgeError::invalid_params(
+                        "terminal.open requires a valid pane_id",
+                    )));
+                    return;
+                }
+
+                let resolved = match resolve_pane_create_target(
+                    state,
+                    &request.target,
+                    request.source_surface_id.as_deref(),
+                    source_pane_id,
+                    PaneCreateDirection::Right,
+                ) {
+                    Ok(resolved) => resolved,
+                    Err(error) => {
+                        let _ = reply.send(Err(pane_create_target_error(error)));
+                        return;
+                    }
+                };
+
+                let workspace_name = {
+                    let app_state = state.borrow();
+                    app_state
+                        .workspaces
+                        .iter()
+                        .find(|workspace| workspace.id == resolved.workspace_id)
+                        .map(|workspace| workspace.name.clone())
+                };
+                let Some(workspace_name) = workspace_name else {
+                    let _ = reply.send(Err(BridgeError::not_found("workspace not found")));
+                    return;
+                };
+
+                let Some(surface) = pane::add_terminal_tab_to_pane_with_options(
+                    &resolved.pane_widget,
+                    request.cwd.as_deref(),
+                    request.title.as_deref(),
+                    request.command.as_deref(),
+                ) else {
+                    let _ = reply.send(Err(BridgeError::internal(
+                        "terminal.open tab did not produce a terminal surface",
+                    )));
+                    return;
+                };
+                let mut response =
+                    pane_create_response_payload(&resolved.workspace_id, &workspace_name, surface);
+                if let Some(map) = response.as_object_mut() {
+                    map.insert(
+                        "placement".to_string(),
+                        serde_json::Value::String("tab".to_string()),
+                    );
+                }
+
+                let _ = reply.send(Ok(response));
+            }
+            TerminalOpenPlacement::Split(direction) => {
+                let source_pane_id = request
+                    .source_pane_id
+                    .as_deref()
+                    .and_then(parse_pane_handle);
+                if request.source_pane_id.is_some() && source_pane_id.is_none() {
+                    let _ = reply.send(Err(BridgeError::invalid_params(
+                        "terminal.open requires a valid pane_id",
+                    )));
+                    return;
+                }
+
+                let direction = PaneCreateDirection::from(direction);
+                let resolved = match resolve_pane_create_target(
+                    state,
+                    &request.target,
+                    request.source_surface_id.as_deref(),
+                    source_pane_id,
+                    direction,
+                ) {
+                    Ok(resolved) => resolved,
+                    Err(error) => {
+                        let _ = reply.send(Err(pane_create_target_error(error)));
+                        return;
+                    }
+                };
+
+                let workspace_name = {
+                    let app_state = state.borrow();
+                    app_state
+                        .workspaces
+                        .iter()
+                        .find(|workspace| workspace.id == resolved.workspace_id)
+                        .map(|workspace| workspace.name.clone())
+                };
+                let Some(workspace_name) = workspace_name else {
+                    let _ = reply.send(Err(BridgeError::not_found("workspace not found")));
+                    return;
+                };
+
+                let mut initial_state = PaneState::fallback(request.cwd.as_deref());
+                if let Some(title) = request.title.as_deref() {
+                    if let Some(tab) = initial_state.tabs.first_mut() {
+                        tab.custom_name = Some(title.to_string());
+                    }
+                }
+                let new_pane = split_pane(
+                    state,
+                    &resolved.workspace_id,
+                    &resolved.pane_widget,
+                    resolved.placement.orientation,
+                    SplitPaneOptions {
+                        initial_state: Some(initial_state),
+                        skip_default_tab: false,
+                        new_pane_first: resolved.placement.new_pane_first,
+                        persist: true,
+                    },
+                );
+                let Some(new_pane) = new_pane else {
+                    let _ = reply.send(Err(BridgeError::invalid_params(
+                        "not enough room to split pane",
+                    )));
+                    return;
+                };
+
+                let Some(surface) = pane::active_surface_summary(&new_pane) else {
+                    let _ = reply.send(Err(BridgeError::internal(
+                        "terminal.open split did not produce a terminal surface",
+                    )));
+                    return;
+                };
+                let surface_id = surface.surface_id.clone();
+                let mut response =
+                    pane_create_response_payload(&resolved.workspace_id, &workspace_name, surface);
+                if let Some(map) = response.as_object_mut() {
+                    map.insert(
+                        "placement".to_string(),
+                        serde_json::Value::String("split".to_string()),
+                    );
+                }
+
+                if let Some(command) = request.command {
+                    send_pane_create_response_after_command(
+                        new_pane, surface_id, command, response, reply,
+                    );
+                    return;
+                }
+
+                let _ = reply.send(Ok(response));
+            }
+        },
         ControlCommand::CreatePane { request, reply } => {
             if !matches!(request.pane_type, PaneCreateType::Terminal) {
                 let _ = reply.send(Err(BridgeError::invalid_params(
@@ -4388,14 +4722,10 @@ fn handle_control_command(state: &State, command: ControlCommand) {
             }
             let _ = reply.send(Ok(payload));
         }
-        ControlCommand::ReadSurfaceText {
-            target,
-            surface_hint,
-            reply,
-        } => {
+        ControlCommand::ReadSurfaceText { request, reply } => {
             let resolved = {
                 let app_state = state.borrow();
-                workspace_index_for_target(&app_state, &target)
+                workspace_index_for_target(&app_state, &request.target)
             };
 
             let Some(index) = resolved else {
@@ -4408,14 +4738,22 @@ fn handle_control_command(state: &State, command: ControlCommand) {
             let target = {
                 let app_state = state.borrow();
                 let workspace = &app_state.workspaces[index];
-                pane::terminal_handle_for_root(&workspace.root, surface_hint.as_deref()).map(
+                let (_focused_pane_id, focused_surface_id) =
+                    focused_ids_for_workspace(state, &workspace.id);
+                let resolved_surface_hint = request
+                    .surface_hint
+                    .as_deref()
+                    .or(focused_surface_id.as_deref());
+                pane::terminal_handle_for_root(&workspace.root, resolved_surface_hint).map(
                     |(surface_id, handle)| {
+                        let focused = focused_surface_id.as_deref() == Some(surface_id.as_str());
                         (
                             serde_json::json!({
                                 "workspace_id": workspace.id.as_str(),
                                 "workspace_ref": workspace_ref(&workspace.id),
                                 "surface_id": surface_id.as_str(),
                                 "surface_ref": surface_ref(&surface_id),
+                                "focused": focused,
                             }),
                             handle,
                         )
@@ -4430,26 +4768,40 @@ fn handle_control_command(state: &State, command: ControlCommand) {
                 return;
             };
 
-            let Some(text) = handle.read_viewport_text() else {
+            let Some(text) = handle.read_text(terminal_read_screen(&request.screen)) else {
                 let _ = reply.send(Err(crate::control_bridge::BridgeError::internal(
                     "surface.read_text failed",
                 )));
                 return;
             };
+            let text = normalize_terminal_read_text(
+                text,
+                request.lines,
+                request.strip_trailing_blank_lines,
+            );
+            let health = handle.health();
             if let Some(map) = payload.as_object_mut() {
                 map.insert("text".to_string(), serde_json::Value::String(text));
+                map.insert(
+                    "screen".to_string(),
+                    serde_json::Value::String(
+                        match request.screen {
+                            TerminalScreen::Active => "active",
+                            TerminalScreen::Scrollback => "scrollback",
+                            TerminalScreen::All => "all",
+                        }
+                        .to_string(),
+                    ),
+                );
+                map.insert("rows".to_string(), serde_json::json!(health.rows));
+                map.insert("cols".to_string(), serde_json::json!(health.columns));
             }
             let _ = reply.send(Ok(payload));
         }
-        ControlCommand::SendKey {
-            target,
-            surface_hint,
-            key,
-            reply,
-        } => {
+        ControlCommand::SnapshotTerminal { request, reply } => {
             let resolved = {
                 let app_state = state.borrow();
-                workspace_index_for_target(&app_state, &target)
+                workspace_index_for_target(&app_state, &request.target)
             };
 
             let Some(index) = resolved else {
@@ -4462,8 +4814,8 @@ fn handle_control_command(state: &State, command: ControlCommand) {
             let target = {
                 let app_state = state.borrow();
                 let workspace = &app_state.workspaces[index];
-                pane::terminal_handle_for_root(&workspace.root, surface_hint.as_deref()).map(
-                    |(surface_id, handle)| {
+                pane::terminal_handle_for_root(&workspace.root, request.surface_hint.as_deref())
+                    .map(|(surface_id, handle)| {
                         (
                             serde_json::json!({
                                 "workspace_id": workspace.id.as_str(),
@@ -4473,8 +4825,7 @@ fn handle_control_command(state: &State, command: ControlCommand) {
                             }),
                             handle,
                         )
-                    },
-                )
+                    })
             };
 
             let Some((mut payload, handle)) = target else {
@@ -4484,7 +4835,123 @@ fn handle_control_command(state: &State, command: ControlCommand) {
                 return;
             };
 
-            if !handle.send_key(&key) {
+            let Some(text) = handle.read_text(terminal_read_screen(&request.screen)) else {
+                let _ = reply.send(Err(crate::control_bridge::BridgeError::internal(
+                    "terminal.snapshot failed",
+                )));
+                return;
+            };
+            let health = handle.health();
+            let rows = health.rows;
+            let cols = health.columns;
+            if let Some(map) = payload.as_object_mut() {
+                map.insert("text".to_string(), serde_json::Value::String(text.clone()));
+                map.insert("rows".to_string(), serde_json::json!(rows));
+                map.insert("cols".to_string(), serde_json::json!(cols));
+                map.insert(
+                    "screen".to_string(),
+                    serde_json::Value::String(
+                        match request.screen {
+                            TerminalScreen::Active => "active",
+                            TerminalScreen::Scrollback => "scrollback",
+                            TerminalScreen::All => "all",
+                        }
+                        .to_string(),
+                    ),
+                );
+                map.insert(
+                    "format".to_string(),
+                    serde_json::Value::String(
+                        match request.format {
+                            TerminalSnapshotFormat::Text => "text",
+                            TerminalSnapshotFormat::Summary => "summary",
+                            TerminalSnapshotFormat::Cells => "cells",
+                        }
+                        .to_string(),
+                    ),
+                );
+                map.insert(
+                    "process_exited".to_string(),
+                    serde_json::Value::Bool(health.process_exited),
+                );
+                map.insert(
+                    "include_attrs".to_string(),
+                    serde_json::Value::Bool(request.include_attrs),
+                );
+                if request.include_cursor {
+                    map.insert("cursor".to_string(), serde_json::Value::Null);
+                }
+                if request.include_selection {
+                    map.insert("selection".to_string(), serde_json::Value::Null);
+                }
+                if matches!(request.format, TerminalSnapshotFormat::Cells) {
+                    map.insert(
+                        "cells".to_string(),
+                        terminal_cells_from_text(&text, rows, cols),
+                    );
+                    map.insert(
+                        "attrs_source".to_string(),
+                        serde_json::Value::String("text-synthesized".to_string()),
+                    );
+                }
+            }
+            let _ = reply.send(Ok(payload));
+        }
+        ControlCommand::SendKey { request, reply } => {
+            let resolved = {
+                let app_state = state.borrow();
+                workspace_index_for_target(&app_state, &request.target)
+            };
+
+            let Some(index) = resolved else {
+                let _ = reply.send(Err(crate::control_bridge::BridgeError::not_found(
+                    "workspace not found",
+                )));
+                return;
+            };
+
+            let target = {
+                let app_state = state.borrow();
+                let workspace = &app_state.workspaces[index];
+                pane::terminal_handle_for_root(&workspace.root, request.surface_hint.as_deref())
+                    .map(|(surface_id, handle)| {
+                        (
+                            serde_json::json!({
+                                "workspace_id": workspace.id.as_str(),
+                                "workspace_ref": workspace_ref(&workspace.id),
+                                "surface_id": surface_id.as_str(),
+                                "surface_ref": surface_ref(&surface_id),
+                            }),
+                            handle,
+                        )
+                    })
+            };
+
+            let Some((mut payload, handle)) = target else {
+                let _ = reply.send(Err(crate::control_bridge::BridgeError::not_found(
+                    "terminal surface not found",
+                )));
+                return;
+            };
+
+            let sent = if request.standard_key {
+                let action = match request.action {
+                    crate::control_bridge::TerminalKeyAction::Press => {
+                        crate::terminal::TerminalKeyAction::Press
+                    }
+                    crate::control_bridge::TerminalKeyAction::Release => {
+                        crate::terminal::TerminalKeyAction::Release
+                    }
+                    crate::control_bridge::TerminalKeyAction::PressRelease => {
+                        crate::terminal::TerminalKeyAction::PressRelease
+                    }
+                };
+                handle.send_named_key(&request.key, &request.mods, action)
+            } else {
+                handle.send_key(&request.key)
+            };
+
+            if !sent {
                 let _ = reply.send(Err(crate::control_bridge::BridgeError::invalid_params(
                     "unsupported key",
                 )));
@@ -4492,6 +4959,236 @@ fn handle_control_command(state: &State, command: ControlCommand) {
             }
             if let Some(map) = payload.as_object_mut() {
                 map.insert("ok".to_string(), serde_json::Value::Bool(true));
+                map.insert("key".to_string(), serde_json::Value::String(request.key));
+                map.insert(
+                    "mods".to_string(),
+                    serde_json::Value::Array(
+                        request
+                            .mods
+                            .into_iter()
+                            .map(serde_json::Value::String)
+                            .collect(),
+                    ),
+                );
+            }
+            let _ = reply.send(Ok(payload));
+        }
+        ControlCommand::SendMouse { request, reply } => {
+            let (mut payload, handle) = match terminal_handle_payload(
+                state,
+                &request.target,
+                request.surface_hint.as_deref(),
+            ) {
+                Ok(target) => target,
+                Err(error) => {
+                    let _ = reply.send(Err(error));
+                    return;
+                }
+            };
+            let health = handle.health();
+            let (x, y) = match (request.x, request.y, request.row, request.col) {
+                (Some(x), Some(y), _, _) => (x, y),
+                (_, _, Some(row), Some(col))
+                    if health.cell_width_px > 0 && health.cell_height_px > 0 =>
+                {
+                    (
+                        (col as f64 + 0.5) * f64::from(health.cell_width_px),
+                        (row as f64 + 0.5) * f64::from(health.cell_height_px),
+                    )
+                }
+                _ => {
+                    let _ = reply.send(Err(BridgeError::invalid_params(
+                        "terminal surface has no cell metrics",
+                    )));
+                    return;
+                }
+            };
+            let button = match request.button {
+                crate::control_bridge::TerminalMouseButton::Left => {
+                    crate::terminal::TerminalMouseButton::Left
+                }
+                crate::control_bridge::TerminalMouseButton::Middle => {
+                    crate::terminal::TerminalMouseButton::Middle
+                }
+                crate::control_bridge::TerminalMouseButton::Right => {
+                    crate::terminal::TerminalMouseButton::Right
+                }
+            };
+            let action = match request.action {
+                crate::control_bridge::TerminalMouseAction::Press => {
+                    crate::terminal::TerminalMouseAction::Press
+                }
+                crate::control_bridge::TerminalMouseAction::Release => {
+                    crate::terminal::TerminalMouseAction::Release
+                }
+                crate::control_bridge::TerminalMouseAction::Click => {
+                    crate::terminal::TerminalMouseAction::Click
+                }
+            };
+            if !handle.send_mouse(x, y, button, action, &request.mods) {
+                let _ = reply.send(Err(BridgeError::invalid_params("unsupported mouse input")));
+                return;
+            }
+            if let Some(map) = payload.as_object_mut() {
+                map.insert("ok".to_string(), serde_json::Value::Bool(true));
+                map.insert("x".to_string(), serde_json::json!(x));
+                map.insert("y".to_string(), serde_json::json!(y));
+            }
+            let _ = reply.send(Ok(payload));
+        }
+        ControlCommand::SendScroll { request, reply } => {
+            let (mut payload, handle) = match terminal_handle_payload(
+                state,
+                &request.target,
+                request.surface_hint.as_deref(),
+            ) {
+                Ok(target) => target,
+                Err(error) => {
+                    let _ = reply.send(Err(error));
+                    return;
+                }
+            };
+            let health = handle.health();
+            let scale = if request.unit == "lines" {
+                f64::from(health.cell_height_px.max(1))
+            } else {
+                1.0
+            };
+            let x = -request.x * scale;
+            let y = -request.y * scale;
+            if !handle.send_scroll(x, y, &request.mods) {
+                let _ = reply.send(Err(BridgeError::invalid_params("unsupported scroll input")));
+                return;
+            }
+            if let Some(map) = payload.as_object_mut() {
+                map.insert("ok".to_string(), serde_json::Value::Bool(true));
+                map.insert("x".to_string(), serde_json::json!(request.x));
+                map.insert("y".to_string(), serde_json::json!(request.y));
+                map.insert("unit".to_string(), serde_json::Value::String(request.unit));
+            }
+            let _ = reply.send(Ok(payload));
+        }
+        ControlCommand::ResizeTerminal { request, reply } => {
+            let (mut payload, handle) = match terminal_handle_payload(
+                state,
+                &request.target,
+                request.surface_hint.as_deref(),
+            ) {
+                Ok(target) => target,
+                Err(error) => {
+                    let _ = reply.send(Err(error));
+                    return;
+                }
+            };
+            if !handle.resize_grid(request.rows as u32, request.cols as u32) {
+                let _ = reply.send(Err(BridgeError::invalid_params(
+                    "terminal surface has no grid metrics",
+                )));
+                return;
+            }
+            if let Some(map) = payload.as_object_mut() {
+                map.insert("ok".to_string(), serde_json::Value::Bool(true));
+                map.insert("rows".to_string(), serde_json::json!(request.rows));
+                map.insert("cols".to_string(), serde_json::json!(request.cols));
+            }
+            let _ = reply.send(Ok(payload));
+        }
+        ControlCommand::FocusTerminal { request, reply } => {
+            let (mut payload, handle) = match terminal_handle_payload(
+                state,
+                &request.target,
+                request.surface_hint.as_deref(),
+            ) {
+                Ok(target) => target,
+                Err(error) => {
+                    let _ = reply.send(Err(error));
+                    return;
+                }
+            };
+            if request.raise_window {
+                state.borrow().window.present();
+            }
+            handle.focus_surface();
+            if let Some(map) = payload.as_object_mut() {
+                map.insert("ok".to_string(), serde_json::Value::Bool(true));
+            }
+            let _ = reply.send(Ok(payload));
+        }
+        ControlCommand::CloseTerminal { request, reply } => {
+            let (mut payload, handle) = match terminal_handle_payload(
+                state,
+                &request.target,
+                request.surface_hint.as_deref(),
+            ) {
+                Ok(target) => target,
+                Err(error) => {
+                    let _ = reply.send(Err(error));
+                    return;
+                }
+            };
+            if !handle.close() {
+                let _ = reply.send(Err(BridgeError::internal("terminal close failed")));
+                return;
+            }
+            if let Some(map) = payload.as_object_mut() {
+                map.insert("ok".to_string(), serde_json::Value::Bool(true));
+                map.insert("force".to_string(), serde_json::Value::Bool(request.force));
+            }
+            let _ = reply.send(Ok(payload));
+        }
+        ControlCommand::ScreenshotTerminal { request, reply } => {
+            let (mut payload, handle) = match terminal_handle_payload(
+                state,
+                &request.target,
+                request.surface_hint.as_deref(),
+            ) {
+                Ok(target) => target,
+                Err(error) => {
+                    let _ = reply.send(Err(error));
+                    return;
+                }
+            };
+            let path = Path::new(&request.path);
+            if let Some(parent) = path.parent() {
+                if let Err(error) = std::fs::create_dir_all(parent) {
+                    let _ = reply.send(Err(BridgeError::internal(format!(
+                        "screenshot failed: {error}"
+                    ))));
+                    return;
+                }
+            }
+            let bytes = match handle.screenshot_png(path) {
+                Ok(bytes) => bytes,
+                Err(error) => {
+                    let _ = reply.send(Err(BridgeError::internal(format!(
+                        "screenshot failed: {error}"
+                    ))));
+                    return;
+                }
+            };
+            if let Some(map) = payload.as_object_mut() {
+                map.insert("ok".to_string(), serde_json::Value::Bool(true));
+                map.insert(
+                    "format".to_string(),
+                    serde_json::Value::String("png".to_string()),
+                );
+                map.insert(
+                    "path".to_string(),
+                    serde_json::Value::String(request.path.clone()),
+                );
+                map.insert(
+                    "url".to_string(),
+                    serde_json::Value::String(format!("file://{}", request.path)),
+                );
+                map.insert("bytes".to_string(), serde_json::json!(bytes));
+                map.insert(
+                    "region".to_string(),
+                    serde_json::Value::String(request.region),
+                );
+                map.insert(
+                    "include_chrome".to_string(),
+                    serde_json::Value::Bool(request.include_chrome),
+                );
             }
             let _ = reply.send(Ok(payload));
         }

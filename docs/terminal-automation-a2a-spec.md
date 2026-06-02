@@ -1110,17 +1110,30 @@ New commands provide better names and richer behavior:
 
 Deprecation is not required. The older commands are ergonomic and useful.
 
-## Open questions
+## Current implementation notes
 
-- Should `terminal.wait` exist only in the CLI, or should the socket also offer
-  server-side waits for lower-latency agent loops?
-- Should `terminal.snapshot --screen all` include scrollback cells, or should
-  cells be active-screen only until Ghostty exposes a stable scrollback cell
-  model?
-- Should `terminal.open --placement tab` create tabs in the focused pane by
-  default or require `pane_id`?
-- Should `agent launch claude --prompt` use interactive Claude by default or
-  offer a named `--print` / `--non-interactive` mode?
+- `terminal.wait` is CLI-side today. It polls `terminal.read` with substring or
+  regex matching, which keeps the socket API simple while preserving Playwright
+  style ergonomics.
+- `terminal.snapshot --format cells` returns a deterministic cell grid
+  synthesized from Ghostty text reads and marks it with
+  `attrs_source=text-synthesized`. Rich attributes, cursor coordinates, and
+  selection geometry remain null until Limux's `libghostty` binding exposes a
+  stable screen-cell API.
+- `terminal.open --placement tab` creates a focused tab in the resolved pane,
+  defaulting to the focused pane when no pane or surface target is supplied.
+- `agent launch <agent> --prompt` starts the interactive agent by default.
+  `--exec` selects the supported non-interactive launch mode.
+- `terminal.screenshot` captures the terminal GL surface as a PNG. The socket
+  parser accepts `region` and `include_chrome`; chrome/window captures can grow
+  from that contract later without changing callers.
+
+## Follow-up questions
+
+- Should the socket grow a server-side `terminal.wait` for lower-latency agent
+  loops once the CLI behavior settles?
+- Should richer Ghostty cell/cursor bindings live in Limux's vendored
+  `libghostty` layer or in Bliss's Ghostty fork first?
 
 ## Acceptance criteria
 

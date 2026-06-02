@@ -78,10 +78,12 @@ SOCKET="$DEMO_DIR/limux.sock"
 export LIMUX_SOCKET="$SOCKET"
 export LIMUX_SOCKET_PATH="$SOCKET"
 export LIMUX_SOCKET_MODE="runtime"
+unset LIMUX_WORKSPACE_ID LIMUX_SURFACE_ID LIMUX_PANE_ID LIMUX_TAB_ID
+export XDG_CONFIG_HOME="$DEMO_DIR/config"
 export XDG_DATA_HOME="$DEMO_DIR/data"
 export XDG_STATE_HOME="$DEMO_DIR/state"
 export XDG_RUNTIME_DIR="$DEMO_DIR/runtime"
-mkdir -p "$XDG_DATA_HOME/limux" "$XDG_STATE_HOME" "$XDG_RUNTIME_DIR"
+mkdir -p "$XDG_CONFIG_HOME" "$XDG_DATA_HOME/limux" "$XDG_STATE_HOME" "$XDG_RUNTIME_DIR"
 chmod 700 "$XDG_RUNTIME_DIR"
 cat > "$XDG_DATA_HOME/limux/session.json" <<SMOKE_SESSION
 {
@@ -117,13 +119,14 @@ SMOKE_SESSION
 
 echo
 echo "== stage 1: boot limux host under xvfb-run =="
-# Under Xvfb there is no GPU, so Mesa would fall back to llvmpipe, which
-# has historically crashed on Ghostty's shader variants. Force softpipe
-# (slower but stable), and pin GL version to avoid newer-feature probes.
+# Under Xvfb there is no GPU, so Mesa falls back to software rendering.
+# Ghostty 1.3 requires OpenGL 4.3; llvmpipe exposes that version here while
+# softpipe tops out below Ghostty's renderer floor.
 export LIBGL_ALWAYS_SOFTWARE=1
-export GALLIUM_DRIVER=softpipe
+export GALLIUM_DRIVER=llvmpipe
 export LP_NUM_THREADS=1
-export MESA_GL_VERSION_OVERRIDE="${MESA_GL_VERSION_OVERRIDE:-3.3}"
+export MESA_GL_VERSION_OVERRIDE="${MESA_GL_VERSION_OVERRIDE:-4.3}"
+export GHOSTTY_LOG="${GHOSTTY_LOG:-stderr}"
 xvfb-run -a -s "-screen 0 1280x800x24 +extension GLX +render" \
   "$LIMUX_HOST" >"$LOG_DIR/host.stdout" 2>"$LOG_DIR/host.stderr" &
 HOST_PID=$!
@@ -170,9 +173,9 @@ done
 # --- 5. Stage 2: live agent-team ------------------------------------------
 echo
 echo "== stage 2: agent-team against live host (--no-launch) =="
-# --no-launch keeps the workspace commands from actually spawning codex/
-# claude binaries (which may not be installed in CI); the bridge + AGENTS.md
-# + allow_name=true path are still fully exercised.
+# --no-launch keeps peer panes from actually spawning codex/claude binaries
+# (which may not be installed in CI); the bridge, AGENTS.md, and pane creation
+# paths are still fully exercised.
 "$LIMUX_CLI" --id-format both agent-team \
   --agents codex,claude \
   --cwd "$DEMO_DIR" \
@@ -188,38 +191,41 @@ grep -q "peers=\[codex, claude\]" "$LOG_DIR/stage2.txt" \
 grep -q "<agent-msg"  "$DEMO_DIR/AGENTS.md" || { echo "FAIL: AGENTS.md missing <agent-msg>"; exit 1; }
 grep -q "\bcodex\b"   "$DEMO_DIR/AGENTS.md" || { echo "FAIL: AGENTS.md missing codex peer"; exit 1; }
 grep -q "\bclaude\b"  "$DEMO_DIR/AGENTS.md" || { echo "FAIL: AGENTS.md missing claude peer"; exit 1; }
-echo "stage 2: OK (AGENTS.md + 2 workspaces + allow_name bridge path)"
+WORKSPACE_ID="$(sed -n 's/^- Workspace ID: `\([^`]*\)`.*/\1/p' "$DEMO_DIR/AGENTS.md" | head -1)"
+CODEX_SURFACE="$(sed -n 's/^| `codex` | `[^`]*` | `\([^`]*\)` |.*/\1/p' "$DEMO_DIR/AGENTS.md" | head -1)"
+CLAUDE_SURFACE="$(sed -n 's/^| `claude` | `[^`]*` | `\([^`]*\)` |.*/\1/p' "$DEMO_DIR/AGENTS.md" | head -1)"
+[ -n "$WORKSPACE_ID" ] || { echo "FAIL: AGENTS.md missing workspace id"; exit 1; }
+[ -n "$CODEX_SURFACE" ] || { echo "FAIL: AGENTS.md missing codex surface"; exit 1; }
+[ -n "$CLAUDE_SURFACE" ] || { echo "FAIL: AGENTS.md missing claude surface"; exit 1; }
+echo "stage 2: OK (AGENTS.md + peer panes)"
 
-# --- 6. Stage 3: list-workspaces sanity -----------------------------------
+# --- 6. Stage 3: terminal list sees both peers ----------------------------
 echo
-echo "== stage 3: list-workspaces sees both peers =="
-"$LIMUX_CLI" list-workspaces 2>&1 | tee "$LOG_DIR/stage3.txt"
-grep -q codex  "$LOG_DIR/stage3.txt" || { echo "FAIL: list-workspaces missing codex"; exit 1; }
-grep -q claude "$LOG_DIR/stage3.txt" || { echo "FAIL: list-workspaces missing claude"; exit 1; }
+echo "== stage 3: term list sees both peer surfaces =="
+"$LIMUX_CLI" term list --workspace "$WORKSPACE_ID" 2>&1 | tee "$LOG_DIR/stage3.txt"
+grep -q "$CODEX_SURFACE" "$LOG_DIR/stage3.txt" || { echo "FAIL: term list missing codex surface"; exit 1; }
+grep -q "$CLAUDE_SURFACE" "$LOG_DIR/stage3.txt" || { echo "FAIL: term list missing claude surface"; exit 1; }
 echo "stage 3: OK"
 
-# --- 7. Stage 4: by-name send (the phase-5 allow_name=true unlock) --------
-# This is the single most important assertion in the whole harness —
-# it proves that `limux send --workspace <name>` resolves to the right
-# workspace via the bridge. Without allow_name=true this errors out.
+# --- 7. Stage 4: by-surface A2A send --------------------------------------
 echo
-echo "== stage 4: surface.send_text by workspace name =="
+echo "== stage 4: term send by peer surface =="
 ENVELOPE=$'<agent-msg from="codex" to="claude" id="smoke-1" ts="2026-04-19T23:59:00Z"><request>smoke test ping</request></agent-msg>\n'
-if "$LIMUX_CLI" send --workspace claude "$ENVELOPE" 2>&1 | tee "$LOG_DIR/stage4.txt"; then
-  echo "stage 4: OK (by-name send accepted)"
+if "$LIMUX_CLI" term send --workspace "$WORKSPACE_ID" --surface "$CLAUDE_SURFACE" --enter "$ENVELOPE" 2>&1 | tee "$LOG_DIR/stage4.txt"; then
+  echo "stage 4: OK (by-surface send accepted)"
 else
-  echo "FAIL: by-name send to 'claude' failed — allow_name=true may be regressed"
+  echo "FAIL: by-surface send to claude failed"
   exit 1
 fi
 
-# --- 8. Stage 5: by-name notify -------------------------------------------
+# --- 8. Stage 5: notify current team workspace ----------------------------
 echo
-echo "== stage 5: notification.create by workspace name =="
-if "$LIMUX_CLI" notify --workspace claude --subtitle "smoke" --body "all good" "Smoke test" \
+echo "== stage 5: notification.create by workspace id =="
+if "$LIMUX_CLI" notify --workspace "$WORKSPACE_ID" --subtitle "smoke" --body "all good" "Smoke test" \
      2>&1 | tee "$LOG_DIR/stage5.txt"; then
-  echo "stage 5: OK (by-name notify accepted)"
+  echo "stage 5: OK (workspace notify accepted)"
 else
-  echo "FAIL: by-name notify failed — allow_name=true on notification.create may be regressed"
+  echo "FAIL: workspace notify failed"
   exit 1
 fi
 
@@ -230,8 +236,9 @@ SELF_SPLIT_PROOF="$DEMO_DIR/self-split-proof"
 SELF_SPLIT_ENV="$DEMO_DIR/self-split-env"
 SELF_SPLIT_CMD="printf split-ok > '$SELF_SPLIT_PROOF'; printf '%s\n%s\n%s\n' \"\$LIMUX_WORKSPACE_ID\" \"\$LIMUX_PANE_ID\" \"\$LIMUX_SURFACE_ID\" > '$SELF_SPLIT_ENV'"
 
-"$LIMUX_CLI" --json new-pane \
-  --workspace claude \
+"$LIMUX_CLI" --id-format both --json new-pane \
+  --workspace "$WORKSPACE_ID" \
+  --surface "$CLAUDE_SURFACE" \
   --direction right \
   --command "$SELF_SPLIT_CMD" \
   2>&1 | tee "$LOG_DIR/stage6.json"
@@ -273,17 +280,103 @@ ENV_SURFACE="$(sed -n '3p' "$SELF_SPLIT_ENV")"
 }
 echo "stage 6: OK (self-split command ran with fresh LIMUX_* env)"
 
-# --- 10. Stage 7: hook translators end-to-end -----------------------------
+# --- 10. Stage 7: terminal automation primitives --------------------------
 echo
-echo "== stage 7: claude-hook event translation =="
+echo "== stage 7: term open/send/read/wait/snapshot/screenshot =="
+
+"$LIMUX_CLI" --id-format both --json term open \
+  --workspace "$RESPONSE_WORKSPACE" \
+  --surface "$RESPONSE_SURFACE" \
+  --placement tab \
+  2>&1 | tee "$LOG_DIR/stage7-open.json"
+
+TERM_SURFACE="$(sed -n 's/.*"surface_id"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$LOG_DIR/stage7-open.json" | head -1)"
+[ -n "$TERM_SURFACE" ] || { echo "FAIL: term open response missing surface_id"; exit 1; }
+sleep 1
+
+KEY_ENTER_PROOF="$DEMO_DIR/key-enter-proof"
+"$LIMUX_CLI" term send --workspace "$RESPONSE_WORKSPACE" --surface "$TERM_SURFACE" \
+  "printf key-enter-ok > '$KEY_ENTER_PROOF'" \
+  2>&1 | tee "$LOG_DIR/stage7-key-enter-send.txt"
+"$LIMUX_CLI" term key --workspace "$RESPONSE_WORKSPACE" --surface "$TERM_SURFACE" --key Enter \
+  2>&1 | tee "$LOG_DIR/stage7-key-enter.txt"
+for _ in $(seq 1 50); do
+  [ -f "$KEY_ENTER_PROOF" ] && break
+  sleep 0.1
+done
+[ -f "$KEY_ENTER_PROOF" ] || { echo "FAIL: term key Enter did not submit command"; exit 1; }
+
+CTRL_C_PROOF="$DEMO_DIR/ctrl-c-proof"
+"$LIMUX_CLI" term send --workspace "$RESPONSE_WORKSPACE" --surface "$TERM_SURFACE" \
+  "sleep 30; printf ctrl-c-failed > '$CTRL_C_PROOF'" \
+  2>&1 | tee "$LOG_DIR/stage7-ctrl-c-send.txt"
+"$LIMUX_CLI" term key --workspace "$RESPONSE_WORKSPACE" --surface "$TERM_SURFACE" --key Enter \
+  2>&1 | tee "$LOG_DIR/stage7-ctrl-c-enter.txt"
+sleep 0.5
+"$LIMUX_CLI" term key --workspace "$RESPONSE_WORKSPACE" --surface "$TERM_SURFACE" --key KeyC --mods ctrl \
+  2>&1 | tee "$LOG_DIR/stage7-ctrl-c.txt"
+"$LIMUX_CLI" term send --workspace "$RESPONSE_WORKSPACE" --surface "$TERM_SURFACE" \
+  "printf ctrl-c-ok > '$CTRL_C_PROOF'" \
+  2>&1 | tee "$LOG_DIR/stage7-ctrl-c-proof-send.txt"
+"$LIMUX_CLI" term key --workspace "$RESPONSE_WORKSPACE" --surface "$TERM_SURFACE" --key Enter \
+  2>&1 | tee "$LOG_DIR/stage7-ctrl-c-proof-enter.txt"
+for _ in $(seq 1 50); do
+  [ -f "$CTRL_C_PROOF" ] && break
+  sleep 0.1
+done
+[ -f "$CTRL_C_PROOF" ] || { echo "FAIL: term key ctrl+KeyC did not interrupt sleep"; exit 1; }
+[ "$(cat "$CTRL_C_PROOF")" = "ctrl-c-ok" ] || { echo "FAIL: ctrl-c proof file has unexpected content"; exit 1; }
+
+"$LIMUX_CLI" term send --workspace "$RESPONSE_WORKSPACE" --surface "$TERM_SURFACE" --enter "printf 'term-wait-ok\n'" \
+  2>&1 | tee "$LOG_DIR/stage7-send.txt"
+
+"$LIMUX_CLI" term wait --workspace "$RESPONSE_WORKSPACE" --surface "$TERM_SURFACE" --text "term-wait-ok" --timeout-ms 10000 \
+  2>&1 | tee "$LOG_DIR/stage7-wait.txt"
+grep -q "matched=text" "$LOG_DIR/stage7-wait.txt" \
+  || { echo "FAIL: term wait did not report text match"; exit 1; }
+
+"$LIMUX_CLI" term read --workspace "$RESPONSE_WORKSPACE" --surface "$TERM_SURFACE" --lines 40 \
+  2>&1 | tee "$LOG_DIR/stage7-read.txt"
+grep -q "term-wait-ok" "$LOG_DIR/stage7-read.txt" \
+  || { echo "FAIL: term read missing sent marker"; exit 1; }
+
+"$LIMUX_CLI" --json term snapshot --workspace "$RESPONSE_WORKSPACE" --surface "$TERM_SURFACE" --format cells \
+  2>&1 | tee "$LOG_DIR/stage7-snapshot.json"
+grep -q '"cells"' "$LOG_DIR/stage7-snapshot.json" \
+  || { echo "FAIL: term snapshot missing cells"; exit 1; }
+
+TERM_SCREENSHOT="$DEMO_DIR/term-screenshot.png"
+"$LIMUX_CLI" term screenshot --workspace "$RESPONSE_WORKSPACE" --surface "$TERM_SURFACE" --out "$TERM_SCREENSHOT" \
+  2>&1 | tee "$LOG_DIR/stage7-screenshot.txt"
+[ -s "$TERM_SCREENSHOT" ] || { echo "FAIL: terminal screenshot missing or empty"; exit 1; }
+echo "stage 7: OK (terminal automation primitives)"
+
+# --- 11. Stage 8: A2A launch sugar ----------------------------------------
+echo
+echo "== stage 8: agent launch sugar =="
+"$LIMUX_CLI" --id-format both --json agent launch claude \
+  --workspace "$RESPONSE_WORKSPACE" \
+  --surface "$TERM_SURFACE" \
+  --placement split-down \
+  --prompt "Smoke placeholder. Leave output visible." \
+  2>&1 | tee "$LOG_DIR/stage8-agent.json"
+grep -q '"agent"[[:space:]]*:[[:space:]]*"claude"' "$LOG_DIR/stage8-agent.json" \
+  || { echo "FAIL: agent launch did not report claude"; exit 1; }
+grep -q '"surface_id"' "$LOG_DIR/stage8-agent.json" \
+  || { echo "FAIL: agent launch response missing surface_id"; exit 1; }
+echo "stage 8: OK (agent launch sugar)"
+
+# --- 12. Stage 9: hook translators end-to-end -----------------------------
+echo
+echo "== stage 9: claude-hook event translation =="
 if echo '{"hook_event_name":"Notification","message":"hello from smoke"}' \
   | LIMUX_WORKSPACE_ID="" "$LIMUX_CLI" claude-hook 2>&1 \
-  | tee "$LOG_DIR/stage7.txt"; then
-  echo "stage 7: OK (claude-hook accepted JSON on stdin)"
+  | tee "$LOG_DIR/stage9.txt"; then
+  echo "stage 9: OK (claude-hook accepted JSON on stdin)"
 else
   # claude-hook legitimately errors without a workspace target — that's
   # a pass-through error, not a bridge regression. Surface the output.
-  echo "stage 7: claude-hook returned non-zero (check output)"
+  echo "stage 9: claude-hook returned non-zero (check output)"
 fi
 
 echo

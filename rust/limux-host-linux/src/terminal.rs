@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use std::ffi::CString;
 use std::os::raw::{c_char, c_int, c_void};
 use std::os::unix::ffi::OsStringExt;
+use std::path::Path;
 use std::ptr;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
@@ -36,6 +37,24 @@ static CURRENT_COLOR_SCHEME: AtomicI32 = AtomicI32::new(GHOSTTY_COLOR_SCHEME_LIG
 static CURRENT_SCROLLBAR_ENABLED: AtomicBool = AtomicBool::new(true);
 static WAKEUP_IDLE_QUEUED: AtomicBool = AtomicBool::new(false);
 static EMPTY_CLIPBOARD_TEXT: [u8; 1] = [0];
+const GL_PACK_ALIGNMENT: c_int = 0x0D05;
+const GL_RGBA: c_int = 0x1908;
+const GL_UNSIGNED_BYTE: c_int = 0x1401;
+
+#[link(name = "GL")]
+unsafe extern "C" {
+    fn glFinish();
+    fn glPixelStorei(pname: c_int, param: c_int);
+    fn glReadPixels(
+        x: c_int,
+        y: c_int,
+        width: c_int,
+        height: c_int,
+        format: c_int,
+        pixel_type: c_int,
+        data: *mut c_void,
+    );
+}
 
 type TitleChangedCallback = dyn Fn(&str);
 type PwdChangedCallback = dyn Fn(&str);
@@ -57,6 +76,34 @@ pub struct TerminalIdentity {
 /// so the popover stays visible even when the user has a >32 px pointer
 /// skin enabled.
 const LINK_PREVIEW_CURSOR_Y_GAP: i32 = 14;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum TerminalReadScreen {
+    Active,
+    Scrollback,
+    All,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum TerminalKeyAction {
+    Press,
+    Release,
+    PressRelease,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum TerminalMouseButton {
+    Left,
+    Middle,
+    Right,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum TerminalMouseAction {
+    Press,
+    Release,
+    Click,
+}
 
 /// Per-surface state, stored in a global registry keyed by surface pointer.
 struct SurfaceEntry {
@@ -114,6 +161,8 @@ pub struct TerminalHealth {
     pub rows: u16,
     pub width_px: u32,
     pub height_px: u32,
+    pub cell_width_px: u32,
+    pub cell_height_px: u32,
 }
 
 impl TerminalHandle {
@@ -213,6 +262,8 @@ impl TerminalHandle {
                 rows: 0,
                 width_px: 0,
                 height_px: 0,
+                cell_width_px: 0,
+                cell_height_px: 0,
             };
         };
 
@@ -224,23 +275,40 @@ impl TerminalHandle {
             rows: size.rows,
             width_px: size.width_px,
             height_px: size.height_px,
+            cell_width_px: size.cell_width_px,
+            cell_height_px: size.cell_height_px,
         }
     }
 
-    pub fn read_viewport_text(&self) -> Option<String> {
+    pub fn read_text(&self, screen: TerminalReadScreen) -> Option<String> {
         let Some(surface) = *self.surface_cell.borrow() else {
             return Some(String::new());
         };
 
+        if matches!(screen, TerminalReadScreen::Scrollback) {
+            let all = self.read_text_selection(surface, GHOSTTY_POINT_SCREEN)?;
+            let active = self.read_text_selection(surface, GHOSTTY_POINT_VIEWPORT)?;
+            return Some(scrollback_only_text(&all, &active));
+        }
+
+        let tag = match screen {
+            TerminalReadScreen::Active => GHOSTTY_POINT_VIEWPORT,
+            TerminalReadScreen::All => GHOSTTY_POINT_SCREEN,
+            TerminalReadScreen::Scrollback => unreachable!(),
+        };
+        self.read_text_selection(surface, tag)
+    }
+
+    fn read_text_selection(&self, surface: ghostty_surface_t, tag: c_int) -> Option<String> {
         let selection = ghostty_selection_s {
             top_left: ghostty_point_s {
-                tag: GHOSTTY_POINT_VIEWPORT,
+                tag,
                 coord: GHOSTTY_POINT_COORD_TOP_LEFT,
                 x: 0,
                 y: 0,
             },
             bottom_right: ghostty_point_s {
-                tag: GHOSTTY_POINT_VIEWPORT,
+                tag,
                 coord: GHOSTTY_POINT_COORD_BOTTOM_RIGHT,
                 x: 0,
                 y: 0,
@@ -258,6 +326,177 @@ impl TerminalHandle {
         let output = String::from_utf8_lossy(bytes).into_owned();
         unsafe { ghostty_surface_free_text(surface, &mut text) };
         Some(output)
+    }
+
+    pub fn send_named_key(&self, key: &str, mods: &[String], action: TerminalKeyAction) -> bool {
+        let Some(surface) = *self.surface_cell.borrow() else {
+            return false;
+        };
+
+        let Some(keycode) = w3c_native_keycode(key) else {
+            return false;
+        };
+        let Some(mods) = automation_mods(mods) else {
+            return false;
+        };
+        let c_text = w3c_printable_text(key, mods).and_then(|text| CString::new(text).ok());
+
+        let send = |action| {
+            let event = ghostty_input_key_s {
+                action,
+                mods,
+                consumed_mods: GHOSTTY_MODS_NONE,
+                keycode,
+                text: c_text
+                    .as_ref()
+                    .map(|text| text.as_ptr())
+                    .unwrap_or(ptr::null()),
+                unshifted_codepoint: w3c_unshifted_codepoint(key),
+                composing: false,
+            };
+            unsafe {
+                ghostty_surface_key(surface, event);
+            }
+        };
+
+        match action {
+            TerminalKeyAction::Press => send(GHOSTTY_ACTION_PRESS),
+            TerminalKeyAction::Release => send(GHOSTTY_ACTION_RELEASE),
+            TerminalKeyAction::PressRelease => {
+                send(GHOSTTY_ACTION_PRESS);
+                send(GHOSTTY_ACTION_RELEASE);
+            }
+        }
+        true
+    }
+
+    pub fn send_mouse(
+        &self,
+        x: f64,
+        y: f64,
+        button: TerminalMouseButton,
+        action: TerminalMouseAction,
+        mods: &[String],
+    ) -> bool {
+        let Some(surface) = *self.surface_cell.borrow() else {
+            return false;
+        };
+        let Some(mods) = automation_mods(mods) else {
+            return false;
+        };
+        let button = match button {
+            TerminalMouseButton::Left => GHOSTTY_MOUSE_LEFT,
+            TerminalMouseButton::Middle => GHOSTTY_MOUSE_MIDDLE,
+            TerminalMouseButton::Right => GHOSTTY_MOUSE_RIGHT,
+        };
+
+        unsafe {
+            ghostty_surface_mouse_pos(surface, x, y, mods);
+            match action {
+                TerminalMouseAction::Press => {
+                    ghostty_surface_mouse_button(surface, GHOSTTY_MOUSE_PRESS, button, mods)
+                }
+                TerminalMouseAction::Release => {
+                    ghostty_surface_mouse_button(surface, GHOSTTY_MOUSE_RELEASE, button, mods)
+                }
+                TerminalMouseAction::Click => {
+                    ghostty_surface_mouse_button(surface, GHOSTTY_MOUSE_PRESS, button, mods)
+                        && ghostty_surface_mouse_button(
+                            surface,
+                            GHOSTTY_MOUSE_RELEASE,
+                            button,
+                            mods,
+                        )
+                }
+            }
+        }
+    }
+
+    pub fn send_scroll(&self, x: f64, y: f64, mods: &[String]) -> bool {
+        let Some(surface) = *self.surface_cell.borrow() else {
+            return false;
+        };
+        let Some(mods) = automation_mods(mods) else {
+            return false;
+        };
+        unsafe { ghostty_surface_mouse_scroll(surface, x, y, mods) };
+        true
+    }
+
+    pub fn resize_grid(&self, rows: u32, cols: u32) -> bool {
+        let health = self.health();
+        if health.cell_width_px == 0 || health.cell_height_px == 0 {
+            return false;
+        }
+        let width = cols
+            .saturating_mul(health.cell_width_px)
+            .min(i32::MAX as u32) as i32;
+        let height = rows
+            .saturating_mul(health.cell_height_px)
+            .min(i32::MAX as u32) as i32;
+        self.gl_area.set_size_request(width, height);
+        self.gl_area.queue_resize();
+        true
+    }
+
+    pub fn close(&self) -> bool {
+        let Some(surface) = *self.surface_cell.borrow() else {
+            return false;
+        };
+        unsafe { ghostty_surface_request_close(surface) };
+        true
+    }
+
+    pub fn screenshot_png(&self, path: &Path) -> Result<u64, String> {
+        self.refresh_display();
+        self.gl_area.make_current();
+        if let Some(error) = self.gl_area.error() {
+            return Err(error.to_string());
+        }
+
+        let width = self.gl_area.allocated_width();
+        let height = self.gl_area.allocated_height();
+        if width <= 0 || height <= 0 {
+            return Err("terminal surface has no allocated size".to_string());
+        }
+
+        let stride = width as usize * 4;
+        let mut pixels = vec![0u8; stride * height as usize];
+        unsafe {
+            glFinish();
+            glPixelStorei(GL_PACK_ALIGNMENT, 1);
+            glReadPixels(
+                0,
+                0,
+                width,
+                height,
+                GL_RGBA,
+                GL_UNSIGNED_BYTE,
+                pixels.as_mut_ptr() as *mut c_void,
+            );
+        }
+
+        let mut flipped = vec![0u8; pixels.len()];
+        for row in 0..height as usize {
+            let src = (height as usize - 1 - row) * stride;
+            let dst = row * stride;
+            flipped[dst..dst + stride].copy_from_slice(&pixels[src..src + stride]);
+        }
+
+        let bytes = glib::Bytes::from_owned(flipped);
+        let texture = gtk::gdk::MemoryTexture::new(
+            width,
+            height,
+            gtk::gdk::MemoryFormat::R8g8b8a8,
+            &bytes,
+            stride,
+        );
+        texture
+            .save_to_png(path)
+            .map_err(|error| error.to_string())?;
+        std::fs::metadata(path)
+            .map(|metadata| metadata.len())
+            .map_err(|error| error.to_string())
     }
 
     pub fn show_find(&self) -> bool {
@@ -2031,6 +2270,176 @@ fn show_terminal_context_menu(
 // Key translation
 // ---------------------------------------------------------------------------
 
+fn scrollback_only_text(all: &str, active: &str) -> String {
+    if active.is_empty() {
+        return all.to_string();
+    }
+
+    all.strip_suffix(active)
+        .map(|value| value.trim_end_matches(['\r', '\n']).to_string())
+        .unwrap_or_else(|| all.to_string())
+}
+
+fn automation_mods(mods: &[String]) -> Option<c_int> {
+    let mut value = GHOSTTY_MODS_NONE;
+    for raw in mods {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "" => {}
+            "ctrl" | "control" => value |= GHOSTTY_MODS_CTRL,
+            "shift" => value |= GHOSTTY_MODS_SHIFT,
+            "alt" | "option" => value |= GHOSTTY_MODS_ALT,
+            "super" | "meta" | "cmd" | "command" => value |= GHOSTTY_MODS_SUPER,
+            _ => return None,
+        }
+    }
+    Some(value)
+}
+
+fn w3c_native_keycode(key: &str) -> Option<u32> {
+    match key {
+        "Enter" => Some(0x0024),
+        "Tab" => Some(0x0017),
+        "Escape" | "Esc" => Some(0x0009),
+        "Backspace" => Some(0x0016),
+        "Delete" => Some(0x0077),
+        "Space" => Some(0x0041),
+        "ArrowUp" => Some(0x006f),
+        "ArrowDown" => Some(0x0074),
+        "ArrowLeft" => Some(0x0071),
+        "ArrowRight" => Some(0x0072),
+        "Home" => Some(0x006e),
+        "End" => Some(0x0073),
+        "PageUp" => Some(0x0070),
+        "PageDown" => Some(0x0075),
+        "Minus" => Some(0x0014),
+        "Equal" => Some(0x0015),
+        "BracketLeft" => Some(0x0022),
+        "BracketRight" => Some(0x0023),
+        "Backslash" => Some(0x0033),
+        "Semicolon" => Some(0x002f),
+        "Quote" => Some(0x0030),
+        "Backquote" => Some(0x0031),
+        "Comma" => Some(0x003b),
+        "Period" => Some(0x003c),
+        "Slash" => Some(0x003d),
+        _ => {
+            if let Some(raw) = key.strip_prefix("Key") {
+                let byte = raw.as_bytes().first().copied()?;
+                if raw.len() == 1 && byte.is_ascii_uppercase() {
+                    return Some(match byte {
+                        b'A' => 0x0026,
+                        b'B' => 0x0038,
+                        b'C' => 0x0036,
+                        b'D' => 0x0028,
+                        b'E' => 0x001a,
+                        b'F' => 0x0029,
+                        b'G' => 0x002a,
+                        b'H' => 0x002b,
+                        b'I' => 0x001f,
+                        b'J' => 0x002c,
+                        b'K' => 0x002d,
+                        b'L' => 0x002e,
+                        b'M' => 0x003a,
+                        b'N' => 0x0039,
+                        b'O' => 0x0020,
+                        b'P' => 0x0021,
+                        b'Q' => 0x0018,
+                        b'R' => 0x001b,
+                        b'S' => 0x0027,
+                        b'T' => 0x001c,
+                        b'U' => 0x001e,
+                        b'V' => 0x0037,
+                        b'W' => 0x0019,
+                        b'X' => 0x0035,
+                        b'Y' => 0x001d,
+                        b'Z' => 0x0034,
+                        _ => return None,
+                    });
+                }
+            }
+            if let Some(raw) = key.strip_prefix("Digit") {
+                let byte = raw.as_bytes().first().copied()?;
+                if raw.len() == 1 && byte.is_ascii_digit() {
+                    return Some(match byte {
+                        b'1' => 0x000a,
+                        b'2' => 0x000b,
+                        b'3' => 0x000c,
+                        b'4' => 0x000d,
+                        b'5' => 0x000e,
+                        b'6' => 0x000f,
+                        b'7' => 0x0010,
+                        b'8' => 0x0011,
+                        b'9' => 0x0012,
+                        b'0' => 0x0013,
+                        _ => return None,
+                    });
+                }
+            }
+            if let Some(raw) = key.strip_prefix('F') {
+                return match raw.parse::<u32>().ok()? {
+                    1 => Some(0x0043),
+                    2 => Some(0x0044),
+                    3 => Some(0x0045),
+                    4 => Some(0x0046),
+                    5 => Some(0x0047),
+                    6 => Some(0x0048),
+                    7 => Some(0x0049),
+                    8 => Some(0x004a),
+                    9 => Some(0x004b),
+                    10 => Some(0x004c),
+                    11 => Some(0x005f),
+                    12 => Some(0x0060),
+                    _ => None,
+                };
+            }
+            None
+        }
+    }
+}
+
+fn w3c_unshifted_codepoint(key: &str) -> u32 {
+    if let Some(raw) = key.strip_prefix("Key") {
+        if raw.len() == 1 {
+            return raw
+                .chars()
+                .next()
+                .map(|ch| ch.to_ascii_lowercase() as u32)
+                .unwrap_or(0);
+        }
+    }
+    if let Some(raw) = key.strip_prefix("Digit") {
+        if raw.len() == 1 {
+            return raw.chars().next().map(|ch| ch as u32).unwrap_or(0);
+        }
+    }
+    if key == "Space" {
+        return ' ' as u32;
+    }
+    0
+}
+
+fn w3c_printable_text(key: &str, mods: c_int) -> Option<String> {
+    if mods & (GHOSTTY_MODS_ALT | GHOSTTY_MODS_SUPER) != 0 {
+        return None;
+    }
+    if let Some(raw) = key.strip_prefix("Key") {
+        if raw.len() == 1 {
+            let ch = raw.chars().next()?;
+            return Some(if mods & GHOSTTY_MODS_SHIFT != 0 {
+                ch.to_ascii_uppercase().to_string()
+            } else {
+                ch.to_ascii_lowercase().to_string()
+            });
+        }
+    }
+    if let Some(raw) = key.strip_prefix("Digit") {
+        if raw.len() == 1 {
+            return Some(raw.to_string());
+        }
+    }
+    (key == "Space").then(|| " ".to_string())
+}
+
 fn translate_key_event(
     action: c_int,
     widget: Option<&gtk::Widget>,
@@ -2327,6 +2736,32 @@ mod tests {
             '-' as u32
         );
         assert_eq!(fallback_unshifted_codepoint(gtk::gdk::Key::A), 'a' as u32);
+    }
+
+    #[test]
+    fn automation_w3c_keys_use_linux_native_keycodes() {
+        assert_eq!(w3c_native_keycode("KeyC"), Some(0x0036));
+        assert_eq!(w3c_native_keycode("Enter"), Some(0x0024));
+        assert_eq!(w3c_native_keycode("ArrowDown"), Some(0x0074));
+        assert_eq!(w3c_native_keycode("F12"), Some(0x0060));
+        assert_eq!(w3c_unshifted_codepoint("KeyC"), 'c' as u32);
+    }
+
+    #[test]
+    fn automation_w3c_text_omits_control_chords() {
+        assert_eq!(
+            w3c_printable_text("KeyC", GHOSTTY_MODS_NONE).as_deref(),
+            Some("c")
+        );
+        assert_eq!(
+            w3c_printable_text("KeyC", GHOSTTY_MODS_SHIFT).as_deref(),
+            Some("C")
+        );
+        assert_eq!(
+            w3c_printable_text("KeyC", GHOSTTY_MODS_CTRL).as_deref(),
+            Some("c")
+        );
+        assert_eq!(w3c_printable_text("KeyC", GHOSTTY_MODS_ALT), None);
     }
 
     #[test]

@@ -1027,6 +1027,7 @@ struct TerminalTabOptions<'a> {
     custom_name: Option<&'a str>,
     pinned: bool,
     cwd: Option<&'a str>,
+    startup_command: Option<&'a str>,
     agent: Option<RestorableAgentState>,
 }
 
@@ -1069,6 +1070,7 @@ fn restore_tabs_from_state(
                     custom_name: saved_tab.custom_name.as_deref(),
                     pinned: saved_tab.pinned,
                     cwd: cwd.as_deref().or(working_directory),
+                    startup_command: None,
                     agent: agent.clone(),
                 }),
             ),
@@ -1401,8 +1403,13 @@ fn add_terminal_tab_inner(
     }
     let startup_command = options
         .as_ref()
-        .and_then(|value| value.agent.as_ref())
-        .and_then(|agent| agent.resume_command());
+        .and_then(|value| value.startup_command.map(str::to_string))
+        .or_else(|| {
+            options
+                .as_ref()
+                .and_then(|value| value.agent.as_ref())
+                .and_then(|agent| agent.resume_command())
+        });
     if let Some(command) = startup_command.as_deref() {
         eprintln!(
             "limux: restoring agent terminal surface={}:{} command={}",
@@ -1637,6 +1644,32 @@ pub fn add_terminal_tab_to_pane(pane_widget: &gtk::Widget) {
         let dir = internals.working_directory.borrow().clone();
         add_terminal_tab_inner(&internals, dir.as_deref(), None);
     }
+}
+
+pub fn add_terminal_tab_to_pane_with_options(
+    pane_widget: &gtk::Widget,
+    cwd: Option<&str>,
+    title: Option<&str>,
+    startup_command: Option<&str>,
+) -> Option<SurfaceSummary> {
+    let internals = find_pane_internals(pane_widget)?;
+    let working_directory = cwd
+        .map(ToOwned::to_owned)
+        .or_else(|| internals.working_directory.borrow().clone());
+    add_terminal_tab_inner(
+        &internals,
+        working_directory.as_deref(),
+        Some(TerminalTabOptions {
+            id: None,
+            custom_name: title,
+            pinned: false,
+            cwd: working_directory.as_deref(),
+            startup_command,
+            agent: None,
+        }),
+    );
+    (internals.callbacks.on_state_changed)();
+    active_surface_summary(pane_widget)
 }
 
 #[allow(dead_code)]

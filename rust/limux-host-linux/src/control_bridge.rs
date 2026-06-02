@@ -33,6 +33,18 @@ const METHODS: &[&str] = &[
     "surface.read_text",
     "surface.send_text",
     "surface.send_key",
+    "terminal.list",
+    "terminal.open",
+    "terminal.read",
+    "terminal.snapshot",
+    "terminal.send_text",
+    "terminal.send_key",
+    "terminal.send_mouse",
+    "terminal.send_scroll",
+    "terminal.resize",
+    "terminal.focus",
+    "terminal.close",
+    "terminal.screenshot",
     "notification.create",
 ];
 
@@ -65,6 +77,144 @@ pub enum PaneCreateDirection {
 pub enum PaneCreateType {
     Terminal,
     Browser,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum TerminalScreen {
+    Active,
+    Scrollback,
+    All,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ReadSurfaceTextRequest {
+    pub target: WorkspaceTarget,
+    pub surface_hint: Option<String>,
+    pub screen: TerminalScreen,
+    pub lines: Option<u64>,
+    pub strip_trailing_blank_lines: bool,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum TerminalOpenPlacement {
+    Tab,
+    Split(PaneCreateDirection),
+    Workspace,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct TerminalOpenRequest {
+    pub target: WorkspaceTarget,
+    pub source_pane_id: Option<String>,
+    pub source_surface_id: Option<String>,
+    pub placement: TerminalOpenPlacement,
+    pub cwd: Option<String>,
+    pub command: Option<String>,
+    pub title: Option<String>,
+    pub focus: bool,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum TerminalKeyAction {
+    Press,
+    Release,
+    PressRelease,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SendKeyRequest {
+    pub target: WorkspaceTarget,
+    pub surface_hint: Option<String>,
+    pub key: String,
+    pub mods: Vec<String>,
+    pub action: TerminalKeyAction,
+    pub standard_key: bool,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum TerminalSnapshotFormat {
+    Text,
+    Summary,
+    Cells,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct TerminalSnapshotRequest {
+    pub target: WorkspaceTarget,
+    pub surface_hint: Option<String>,
+    pub format: TerminalSnapshotFormat,
+    pub screen: TerminalScreen,
+    pub include_attrs: bool,
+    pub include_cursor: bool,
+    pub include_selection: bool,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum TerminalMouseButton {
+    Left,
+    Middle,
+    Right,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum TerminalMouseAction {
+    Press,
+    Release,
+    Click,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct TerminalMouseRequest {
+    pub target: WorkspaceTarget,
+    pub surface_hint: Option<String>,
+    pub row: Option<u64>,
+    pub col: Option<u64>,
+    pub x: Option<f64>,
+    pub y: Option<f64>,
+    pub button: TerminalMouseButton,
+    pub action: TerminalMouseAction,
+    pub mods: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct TerminalScrollRequest {
+    pub target: WorkspaceTarget,
+    pub surface_hint: Option<String>,
+    pub x: f64,
+    pub y: f64,
+    pub unit: String,
+    pub mods: Vec<String>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct TerminalResizeRequest {
+    pub target: WorkspaceTarget,
+    pub surface_hint: Option<String>,
+    pub rows: u64,
+    pub cols: u64,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct TerminalFocusRequest {
+    pub target: WorkspaceTarget,
+    pub surface_hint: Option<String>,
+    pub raise_window: bool,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct TerminalCloseRequest {
+    pub target: WorkspaceTarget,
+    pub surface_hint: Option<String>,
+    pub force: bool,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct TerminalScreenshotRequest {
+    pub target: WorkspaceTarget,
+    pub surface_hint: Option<String>,
+    pub path: String,
+    pub region: String,
+    pub include_chrome: bool,
 }
 
 /// Parser-level contract for the live-GTK `pane.create` route.
@@ -132,8 +282,39 @@ pub enum ControlCommand {
         reply: mpsc::Sender<BridgeResult>,
     },
     ReadSurfaceText {
-        target: WorkspaceTarget,
-        surface_hint: Option<String>,
+        request: ReadSurfaceTextRequest,
+        reply: mpsc::Sender<BridgeResult>,
+    },
+    OpenTerminal {
+        request: TerminalOpenRequest,
+        reply: mpsc::Sender<BridgeResult>,
+    },
+    SnapshotTerminal {
+        request: TerminalSnapshotRequest,
+        reply: mpsc::Sender<BridgeResult>,
+    },
+    SendMouse {
+        request: TerminalMouseRequest,
+        reply: mpsc::Sender<BridgeResult>,
+    },
+    SendScroll {
+        request: TerminalScrollRequest,
+        reply: mpsc::Sender<BridgeResult>,
+    },
+    ResizeTerminal {
+        request: TerminalResizeRequest,
+        reply: mpsc::Sender<BridgeResult>,
+    },
+    FocusTerminal {
+        request: TerminalFocusRequest,
+        reply: mpsc::Sender<BridgeResult>,
+    },
+    CloseTerminal {
+        request: TerminalCloseRequest,
+        reply: mpsc::Sender<BridgeResult>,
+    },
+    ScreenshotTerminal {
+        request: TerminalScreenshotRequest,
         reply: mpsc::Sender<BridgeResult>,
     },
     CreateWorkspace {
@@ -162,9 +343,7 @@ pub enum ControlCommand {
         reply: mpsc::Sender<BridgeResult>,
     },
     SendKey {
-        target: WorkspaceTarget,
-        surface_hint: Option<String>,
-        key: String,
+        request: SendKeyRequest,
         reply: mpsc::Sender<BridgeResult>,
     },
     /// Post a desktop-style notification into the sidebar + toast overlay.
@@ -191,6 +370,14 @@ impl ControlCommand {
             | Self::ListSurfaces { reply, .. }
             | Self::SurfaceHealth { reply, .. }
             | Self::ReadSurfaceText { reply, .. }
+            | Self::OpenTerminal { reply, .. }
+            | Self::SnapshotTerminal { reply, .. }
+            | Self::SendMouse { reply, .. }
+            | Self::SendScroll { reply, .. }
+            | Self::ResizeTerminal { reply, .. }
+            | Self::FocusTerminal { reply, .. }
+            | Self::CloseTerminal { reply, .. }
+            | Self::ScreenshotTerminal { reply, .. }
             | Self::CreateWorkspace { reply, .. }
             | Self::SelectWorkspace { reply, .. }
             | Self::RenameWorkspace { reply, .. }
@@ -337,6 +524,90 @@ fn optional_index(params: &Map<String, Value>, key: &str) -> Result<Option<usize
     )))
 }
 
+fn optional_bool(params: &Map<String, Value>, key: &str) -> Result<Option<bool>, BridgeError> {
+    let Some(value) = params.get(key) else {
+        return Ok(None);
+    };
+
+    value
+        .as_bool()
+        .map(Some)
+        .ok_or_else(|| BridgeError::invalid_params(format!("{key} must be a boolean")))
+}
+
+fn optional_positive_u64(
+    params: &Map<String, Value>,
+    key: &str,
+) -> Result<Option<u64>, BridgeError> {
+    let Some(value) = params.get(key) else {
+        return Ok(None);
+    };
+
+    let Some(number) = value.as_u64() else {
+        return Err(BridgeError::invalid_params(format!(
+            "{key} must be a positive integer"
+        )));
+    };
+    if number == 0 {
+        return Err(BridgeError::invalid_params(format!(
+            "{key} must be greater than 0"
+        )));
+    }
+    Ok(Some(number))
+}
+
+fn optional_u64(params: &Map<String, Value>, key: &str) -> Result<Option<u64>, BridgeError> {
+    let Some(value) = params.get(key) else {
+        return Ok(None);
+    };
+
+    value
+        .as_u64()
+        .map(Some)
+        .ok_or_else(|| BridgeError::invalid_params(format!("{key} must be a non-negative integer")))
+}
+
+fn optional_f64(params: &Map<String, Value>, key: &str) -> Result<Option<f64>, BridgeError> {
+    let Some(value) = params.get(key) else {
+        return Ok(None);
+    };
+
+    value
+        .as_f64()
+        .map(Some)
+        .ok_or_else(|| BridgeError::invalid_params(format!("{key} must be a number")))
+}
+
+fn optional_string_list(
+    params: &Map<String, Value>,
+    key: &str,
+) -> Result<Vec<String>, BridgeError> {
+    let Some(value) = params.get(key) else {
+        return Ok(Vec::new());
+    };
+
+    match value {
+        Value::Null => Ok(Vec::new()),
+        Value::String(raw) => Ok(raw
+            .split(',')
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(ToOwned::to_owned)
+            .collect()),
+        Value::Array(items) => items
+            .iter()
+            .map(|item| {
+                item.as_str().map(str::to_string).ok_or_else(|| {
+                    BridgeError::invalid_params(format!("{key} entries must be strings"))
+                })
+            })
+            .collect(),
+        _ => Err(BridgeError::invalid_params(format!(
+            "{key} must be a string or string array"
+        ))),
+    }
+}
+
 fn looks_like_workspace_handle(raw: &str) -> bool {
     let raw = raw.trim();
     if raw.starts_with("workspace:") {
@@ -365,6 +636,290 @@ fn parse_optional_workspace_target(
         return Ok(WorkspaceTarget::Index(index));
     }
     Ok(WorkspaceTarget::Active)
+}
+
+#[cfg_attr(not(test), allow(dead_code))]
+fn parse_terminal_screen(params: &Map<String, Value>) -> Result<TerminalScreen, BridgeError> {
+    match optional_string(params, &["screen"])
+        .unwrap_or_else(|| "active".to_string())
+        .as_str()
+    {
+        "active" | "viewport" => Ok(TerminalScreen::Active),
+        "scrollback" => Ok(TerminalScreen::Scrollback),
+        "all" | "screen" => Ok(TerminalScreen::All),
+        _ => Err(BridgeError::invalid_params(
+            "screen must be one of active|scrollback|all",
+        )),
+    }
+}
+
+#[cfg_attr(not(test), allow(dead_code))]
+fn parse_read_surface_text_request(
+    params: &Map<String, Value>,
+) -> Result<ReadSurfaceTextRequest, BridgeError> {
+    Ok(ReadSurfaceTextRequest {
+        target: parse_optional_workspace_target(params, true)?,
+        surface_hint: optional_ref_handle(params, &["surface_id", "id"], "surface:")?,
+        screen: parse_terminal_screen(params)?,
+        lines: optional_positive_u64(params, "lines")?,
+        strip_trailing_blank_lines: optional_bool(params, "strip_trailing_blank_lines")?
+            .unwrap_or(true),
+    })
+}
+
+#[cfg_attr(not(test), allow(dead_code))]
+fn parse_terminal_open_request(
+    params: &Map<String, Value>,
+) -> Result<TerminalOpenRequest, BridgeError> {
+    let placement = match optional_string(params, &["placement"])
+        .unwrap_or_else(|| "split-right".to_string())
+        .as_str()
+    {
+        "tab" => TerminalOpenPlacement::Tab,
+        "workspace" => TerminalOpenPlacement::Workspace,
+        "split-left" => TerminalOpenPlacement::Split(PaneCreateDirection::Left),
+        "split-right" => TerminalOpenPlacement::Split(PaneCreateDirection::Right),
+        "split-up" => TerminalOpenPlacement::Split(PaneCreateDirection::Up),
+        "split-down" => TerminalOpenPlacement::Split(PaneCreateDirection::Down),
+        _ => {
+            return Err(BridgeError::invalid_params(
+                "terminal.open placement must be one of tab|workspace|split-left|split-right|split-up|split-down",
+            ));
+        }
+    };
+
+    Ok(TerminalOpenRequest {
+        target: parse_optional_workspace_target(params, true)?,
+        source_pane_id: optional_ref_handle(params, &["pane_id"], "pane:")?,
+        source_surface_id: optional_ref_handle(params, &["surface_id"], "surface:")?,
+        placement,
+        cwd: optional_string(params, &["cwd"]),
+        command: optional_string(params, &["command"]),
+        title: optional_string(params, &["title", "name"]),
+        focus: optional_bool(params, "focus")?.unwrap_or(true),
+    })
+}
+
+#[cfg_attr(not(test), allow(dead_code))]
+fn parse_key_action(params: &Map<String, Value>) -> Result<TerminalKeyAction, BridgeError> {
+    match optional_string(params, &["action"])
+        .unwrap_or_else(|| "press-release".to_string())
+        .as_str()
+    {
+        "press" => Ok(TerminalKeyAction::Press),
+        "release" => Ok(TerminalKeyAction::Release),
+        "press-release" => Ok(TerminalKeyAction::PressRelease),
+        _ => Err(BridgeError::invalid_params(
+            "key action must be one of press|release|press-release",
+        )),
+    }
+}
+
+#[cfg_attr(not(test), allow(dead_code))]
+fn parse_send_key_request(
+    params: &Map<String, Value>,
+    standard_key: bool,
+) -> Result<SendKeyRequest, BridgeError> {
+    let Some(key) = optional_string(params, &["key"]) else {
+        return Err(BridgeError::invalid_params(if standard_key {
+            "terminal.send_key requires key"
+        } else {
+            "surface.send_key requires key"
+        }));
+    };
+
+    Ok(SendKeyRequest {
+        target: parse_optional_workspace_target(params, true)?,
+        surface_hint: optional_ref_handle(params, &["surface_id", "id"], "surface:")?,
+        key,
+        mods: optional_string_list(params, "mods")?,
+        action: parse_key_action(params)?,
+        standard_key,
+    })
+}
+
+#[cfg_attr(not(test), allow(dead_code))]
+fn parse_snapshot_format(
+    params: &Map<String, Value>,
+) -> Result<TerminalSnapshotFormat, BridgeError> {
+    match optional_string(params, &["format"])
+        .unwrap_or_else(|| "cells".to_string())
+        .as_str()
+    {
+        "text" => Ok(TerminalSnapshotFormat::Text),
+        "summary" => Ok(TerminalSnapshotFormat::Summary),
+        "cells" => Ok(TerminalSnapshotFormat::Cells),
+        _ => Err(BridgeError::invalid_params(
+            "snapshot format must be one of text|summary|cells",
+        )),
+    }
+}
+
+#[cfg_attr(not(test), allow(dead_code))]
+fn parse_terminal_snapshot_request(
+    params: &Map<String, Value>,
+) -> Result<TerminalSnapshotRequest, BridgeError> {
+    Ok(TerminalSnapshotRequest {
+        target: parse_optional_workspace_target(params, true)?,
+        surface_hint: optional_ref_handle(params, &["surface_id", "id"], "surface:")?,
+        format: parse_snapshot_format(params)?,
+        screen: parse_terminal_screen(params)?,
+        include_attrs: optional_bool(params, "include_attrs")?.unwrap_or(true),
+        include_cursor: optional_bool(params, "include_cursor")?.unwrap_or(true),
+        include_selection: optional_bool(params, "include_selection")?.unwrap_or(true),
+    })
+}
+
+#[cfg_attr(not(test), allow(dead_code))]
+fn parse_mouse_button(params: &Map<String, Value>) -> Result<TerminalMouseButton, BridgeError> {
+    match optional_string(params, &["button"])
+        .unwrap_or_else(|| "left".to_string())
+        .as_str()
+    {
+        "left" => Ok(TerminalMouseButton::Left),
+        "middle" => Ok(TerminalMouseButton::Middle),
+        "right" => Ok(TerminalMouseButton::Right),
+        _ => Err(BridgeError::invalid_params(
+            "mouse button must be one of left|middle|right",
+        )),
+    }
+}
+
+#[cfg_attr(not(test), allow(dead_code))]
+fn parse_mouse_action(params: &Map<String, Value>) -> Result<TerminalMouseAction, BridgeError> {
+    match optional_string(params, &["action"])
+        .unwrap_or_else(|| "click".to_string())
+        .as_str()
+    {
+        "press" => Ok(TerminalMouseAction::Press),
+        "release" => Ok(TerminalMouseAction::Release),
+        "click" => Ok(TerminalMouseAction::Click),
+        _ => Err(BridgeError::invalid_params(
+            "mouse action must be one of press|release|click",
+        )),
+    }
+}
+
+#[cfg_attr(not(test), allow(dead_code))]
+fn parse_terminal_mouse_request(
+    params: &Map<String, Value>,
+) -> Result<TerminalMouseRequest, BridgeError> {
+    let row = optional_u64(params, "row")?;
+    let col = optional_u64(params, "col")?;
+    let x = optional_f64(params, "x")?;
+    let y = optional_f64(params, "y")?;
+    if (row.is_some() || col.is_some()) && !(row.is_some() && col.is_some()) {
+        return Err(BridgeError::invalid_params(
+            "row and col must be provided together",
+        ));
+    }
+    if (x.is_some() || y.is_some()) && !(x.is_some() && y.is_some()) {
+        return Err(BridgeError::invalid_params(
+            "x and y must be provided together",
+        ));
+    }
+    if row.is_none() && x.is_none() {
+        return Err(BridgeError::invalid_params(
+            "terminal.send_mouse requires row/col or x/y",
+        ));
+    }
+
+    Ok(TerminalMouseRequest {
+        target: parse_optional_workspace_target(params, true)?,
+        surface_hint: optional_ref_handle(params, &["surface_id", "id"], "surface:")?,
+        row,
+        col,
+        x,
+        y,
+        button: parse_mouse_button(params)?,
+        action: parse_mouse_action(params)?,
+        mods: optional_string_list(params, "mods")?,
+    })
+}
+
+#[cfg_attr(not(test), allow(dead_code))]
+fn parse_terminal_scroll_request(
+    params: &Map<String, Value>,
+) -> Result<TerminalScrollRequest, BridgeError> {
+    let unit = optional_string(params, &["unit"]).unwrap_or_else(|| "lines".to_string());
+    if unit != "lines" && unit != "pixels" {
+        return Err(BridgeError::invalid_params(
+            "scroll unit must be lines or pixels",
+        ));
+    }
+    Ok(TerminalScrollRequest {
+        target: parse_optional_workspace_target(params, true)?,
+        surface_hint: optional_ref_handle(params, &["surface_id", "id"], "surface:")?,
+        x: optional_f64(params, "x")?.unwrap_or(0.0),
+        y: optional_f64(params, "y")?.unwrap_or(0.0),
+        unit,
+        mods: optional_string_list(params, "mods")?,
+    })
+}
+
+#[cfg_attr(not(test), allow(dead_code))]
+fn parse_terminal_resize_request(
+    params: &Map<String, Value>,
+) -> Result<TerminalResizeRequest, BridgeError> {
+    Ok(TerminalResizeRequest {
+        target: parse_optional_workspace_target(params, true)?,
+        surface_hint: optional_ref_handle(params, &["surface_id", "id"], "surface:")?,
+        rows: optional_positive_u64(params, "rows")?
+            .ok_or_else(|| BridgeError::invalid_params("terminal.resize requires rows"))?,
+        cols: optional_positive_u64(params, "cols")?
+            .ok_or_else(|| BridgeError::invalid_params("terminal.resize requires cols"))?,
+    })
+}
+
+#[cfg_attr(not(test), allow(dead_code))]
+fn parse_terminal_focus_request(
+    params: &Map<String, Value>,
+) -> Result<TerminalFocusRequest, BridgeError> {
+    Ok(TerminalFocusRequest {
+        target: parse_optional_workspace_target(params, true)?,
+        surface_hint: optional_ref_handle(params, &["surface_id", "id"], "surface:")?,
+        raise_window: optional_bool(params, "raise_window")?.unwrap_or(true),
+    })
+}
+
+#[cfg_attr(not(test), allow(dead_code))]
+fn parse_terminal_close_request(
+    params: &Map<String, Value>,
+) -> Result<TerminalCloseRequest, BridgeError> {
+    Ok(TerminalCloseRequest {
+        target: parse_optional_workspace_target(params, true)?,
+        surface_hint: optional_ref_handle(params, &["surface_id", "id"], "surface:")?,
+        force: optional_bool(params, "force")?.unwrap_or(false),
+    })
+}
+
+#[cfg_attr(not(test), allow(dead_code))]
+fn parse_terminal_screenshot_request(
+    params: &Map<String, Value>,
+) -> Result<TerminalScreenshotRequest, BridgeError> {
+    let Some(path) = optional_string(params, &["path", "out"]) else {
+        return Err(BridgeError::invalid_params(
+            "terminal.screenshot requires path",
+        ));
+    };
+    if !std::path::Path::new(&path).is_absolute() {
+        return Err(BridgeError::invalid_params(
+            "terminal.screenshot path must be absolute",
+        ));
+    }
+    let region = optional_string(params, &["region"]).unwrap_or_else(|| "surface".to_string());
+    if region != "surface" && region != "window" {
+        return Err(BridgeError::invalid_params(
+            "terminal.screenshot region must be surface or window",
+        ));
+    }
+    Ok(TerminalScreenshotRequest {
+        target: parse_optional_workspace_target(params, true)?,
+        surface_hint: optional_ref_handle(params, &["surface_id", "id"], "surface:")?,
+        path,
+        region,
+        include_chrome: optional_bool(params, "include_chrome")?.unwrap_or(false),
+    })
 }
 
 #[cfg_attr(not(test), allow(dead_code))]
@@ -500,6 +1055,29 @@ fn handle_method(
             let (reply, rx) = mpsc::channel();
             (ControlCommand::CreatePane { request, reply }, rx)
         }
+        "terminal.open" => {
+            let request = match parse_terminal_open_request(params) {
+                Ok(request) => request,
+                Err(error) => return error_response(id, error),
+            };
+            let (reply, rx) = mpsc::channel();
+            (ControlCommand::OpenTerminal { request, reply }, rx)
+        }
+        "terminal.list" => {
+            let target = match parse_optional_workspace_target(params, true) {
+                Ok(target) => target,
+                Err(error) => return error_response(id, error),
+            };
+            let (reply, rx) = mpsc::channel();
+            (
+                ControlCommand::SurfaceHealth {
+                    target,
+                    surface_hint: None,
+                    reply,
+                },
+                rx,
+            )
+        }
         "surface.list" | "list-panels" => {
             let target = match parse_optional_workspace_target(params, true) {
                 Ok(target) => target,
@@ -528,25 +1106,69 @@ fn handle_method(
                 rx,
             )
         }
-        "surface.read_text" | "read-screen" | "capture-pane" => {
-            let target = match parse_optional_workspace_target(params, true) {
-                Ok(target) => target,
-                Err(error) => return error_response(id, error),
-            };
-            let surface_hint = match optional_ref_handle(params, &["surface_id", "id"], "surface:")
-            {
-                Ok(surface_hint) => surface_hint,
+        "surface.read_text" | "read-screen" | "capture-pane" | "terminal.read" => {
+            let request = match parse_read_surface_text_request(params) {
+                Ok(request) => request,
                 Err(error) => return error_response(id, error),
             };
             let (reply, rx) = mpsc::channel();
-            (
-                ControlCommand::ReadSurfaceText {
-                    target,
-                    surface_hint,
-                    reply,
-                },
-                rx,
-            )
+            (ControlCommand::ReadSurfaceText { request, reply }, rx)
+        }
+        "terminal.snapshot" => {
+            let request = match parse_terminal_snapshot_request(params) {
+                Ok(request) => request,
+                Err(error) => return error_response(id, error),
+            };
+            let (reply, rx) = mpsc::channel();
+            (ControlCommand::SnapshotTerminal { request, reply }, rx)
+        }
+        "terminal.send_mouse" => {
+            let request = match parse_terminal_mouse_request(params) {
+                Ok(request) => request,
+                Err(error) => return error_response(id, error),
+            };
+            let (reply, rx) = mpsc::channel();
+            (ControlCommand::SendMouse { request, reply }, rx)
+        }
+        "terminal.send_scroll" => {
+            let request = match parse_terminal_scroll_request(params) {
+                Ok(request) => request,
+                Err(error) => return error_response(id, error),
+            };
+            let (reply, rx) = mpsc::channel();
+            (ControlCommand::SendScroll { request, reply }, rx)
+        }
+        "terminal.resize" => {
+            let request = match parse_terminal_resize_request(params) {
+                Ok(request) => request,
+                Err(error) => return error_response(id, error),
+            };
+            let (reply, rx) = mpsc::channel();
+            (ControlCommand::ResizeTerminal { request, reply }, rx)
+        }
+        "terminal.focus" => {
+            let request = match parse_terminal_focus_request(params) {
+                Ok(request) => request,
+                Err(error) => return error_response(id, error),
+            };
+            let (reply, rx) = mpsc::channel();
+            (ControlCommand::FocusTerminal { request, reply }, rx)
+        }
+        "terminal.close" => {
+            let request = match parse_terminal_close_request(params) {
+                Ok(request) => request,
+                Err(error) => return error_response(id, error),
+            };
+            let (reply, rx) = mpsc::channel();
+            (ControlCommand::CloseTerminal { request, reply }, rx)
+        }
+        "terminal.screenshot" => {
+            let request = match parse_terminal_screenshot_request(params) {
+                Ok(request) => request,
+                Err(error) => return error_response(id, error),
+            };
+            let (reply, rx) = mpsc::channel();
+            (ControlCommand::ScreenshotTerminal { request, reply }, rx)
         }
         "workspace.create" | "new-workspace" => {
             let (reply, rx) = mpsc::channel();
@@ -597,7 +1219,7 @@ fn handle_method(
             let (reply, rx) = mpsc::channel();
             (ControlCommand::CloseWorkspace { target, reply }, rx)
         }
-        "surface.send_text" | "send-text" | "send" => {
+        "surface.send_text" | "send-text" | "send" | "terminal.send_text" => {
             let Some(text) = optional_string(params, &["text"]) else {
                 return error_response(
                     id,
@@ -621,27 +1243,13 @@ fn handle_method(
                 rx,
             )
         }
-        "surface.send_key" | "send-key" => {
-            let Some(key) = optional_string(params, &["key"]) else {
-                return error_response(
-                    id,
-                    BridgeError::invalid_params("surface.send_key requires key"),
-                );
-            };
-            let target = match parse_optional_workspace_target(params, true) {
-                Ok(target) => target,
+        "surface.send_key" | "send-key" | "terminal.send_key" => {
+            let request = match parse_send_key_request(params, method == "terminal.send_key") {
+                Ok(request) => request,
                 Err(error) => return error_response(id, error),
             };
             let (reply, rx) = mpsc::channel();
-            (
-                ControlCommand::SendKey {
-                    target,
-                    surface_hint: optional_string(params, &["surface_id"]),
-                    key,
-                    reply,
-                },
-                rx,
-            )
+            (ControlCommand::SendKey { request, reply }, rx)
         }
         "notification.create" | "notify" => {
             // Title is required; subtitle and body are optional. This mirrors
@@ -1001,13 +1609,10 @@ mod tests {
         let response = dispatch_request(
             r#"{"id":1,"method":"capture-pane","params":{"surface_id":"surface:9:tab"}}"#,
             &|command| match command {
-                ControlCommand::ReadSurfaceText {
-                    target,
-                    surface_hint,
-                    reply,
-                } => {
-                    assert_eq!(target, WorkspaceTarget::Active);
-                    assert_eq!(surface_hint, Some("9:tab".to_string()));
+                ControlCommand::ReadSurfaceText { request, reply } => {
+                    assert_eq!(request.target, WorkspaceTarget::Active);
+                    assert_eq!(request.surface_hint, Some("9:tab".to_string()));
+                    assert_eq!(request.screen, TerminalScreen::Active);
                     let _ = reply.send(Ok(json!({ "text": "ready" })));
                 }
                 other => panic!("unexpected command: {other:?}"),
@@ -1016,5 +1621,99 @@ mod tests {
 
         assert_eq!(response.error, None);
         assert_eq!(response.result.expect("result")["text"], "ready");
+    }
+
+    #[test]
+    fn terminal_read_parses_screen_and_lines() {
+        let response = dispatch_request(
+            r#"{"id":1,"method":"terminal.read","params":{"workspace_id":"workspace:abc","surface_id":"surface:9:tab","screen":"all","lines":80}}"#,
+            &|command| match command {
+                ControlCommand::ReadSurfaceText { request, reply } => {
+                    assert_eq!(
+                        request.target,
+                        WorkspaceTarget::Handle("workspace:abc".to_string())
+                    );
+                    assert_eq!(request.surface_hint, Some("9:tab".to_string()));
+                    assert_eq!(request.screen, TerminalScreen::All);
+                    assert_eq!(request.lines, Some(80));
+                    let _ = reply.send(Ok(json!({ "text": "ready" })));
+                }
+                other => panic!("unexpected command: {other:?}"),
+            },
+        );
+
+        assert_eq!(response.error, None);
+    }
+
+    #[test]
+    fn terminal_open_parses_tab_placement() {
+        let response = dispatch_request(
+            r#"{"id":1,"method":"terminal.open","params":{"placement":"tab","pane_id":"pane:7","cwd":"/tmp","command":"claude","title":"agent"}}"#,
+            &|command| match command {
+                ControlCommand::OpenTerminal { request, reply } => {
+                    assert_eq!(request.placement, TerminalOpenPlacement::Tab);
+                    assert_eq!(request.source_pane_id, Some("7".to_string()));
+                    assert_eq!(request.cwd, Some("/tmp".to_string()));
+                    assert_eq!(request.command, Some("claude".to_string()));
+                    assert_eq!(request.title, Some("agent".to_string()));
+                    let _ = reply.send(Ok(json!({ "ok": true })));
+                }
+                other => panic!("unexpected command: {other:?}"),
+            },
+        );
+
+        assert_eq!(response.error, None);
+    }
+
+    #[test]
+    fn terminal_send_key_parses_mods_and_action() {
+        let response = dispatch_request(
+            r#"{"id":1,"method":"terminal.send_key","params":{"key":"KeyC","mods":["ctrl"],"action":"press-release"}}"#,
+            &|command| match command {
+                ControlCommand::SendKey { request, reply } => {
+                    assert!(request.standard_key);
+                    assert_eq!(request.key, "KeyC");
+                    assert_eq!(request.mods, vec!["ctrl".to_string()]);
+                    assert_eq!(request.action, TerminalKeyAction::PressRelease);
+                    let _ = reply.send(Ok(json!({ "ok": true })));
+                }
+                other => panic!("unexpected command: {other:?}"),
+            },
+        );
+
+        assert_eq!(response.error, None);
+    }
+
+    #[test]
+    fn terminal_mouse_accepts_zero_based_cells() {
+        let response = dispatch_request(
+            r#"{"id":1,"method":"terminal.send_mouse","params":{"surface_id":"surface:9:tab","row":0,"col":0}}"#,
+            &|command| match command {
+                ControlCommand::SendMouse { request, reply } => {
+                    assert_eq!(request.surface_hint, Some("9:tab".to_string()));
+                    assert_eq!(request.row, Some(0));
+                    assert_eq!(request.col, Some(0));
+                    assert_eq!(request.action, TerminalMouseAction::Click);
+                    let _ = reply.send(Ok(json!({ "ok": true })));
+                }
+                other => panic!("unexpected command: {other:?}"),
+            },
+        );
+
+        assert_eq!(response.error, None);
+    }
+
+    #[test]
+    fn terminal_screenshot_requires_absolute_path() {
+        let response = dispatch_request(
+            r#"{"id":1,"method":"terminal.screenshot","params":{"surface_id":"surface:9:tab","path":"relative.png"}}"#,
+            &|command| panic!("invalid screenshot should not dispatch: {command:?}"),
+        );
+
+        assert_eq!(response.result, None);
+        assert_eq!(
+            response.error.as_ref().map(|error| error.code),
+            Some(INVALID_PARAMS_CODE)
+        );
     }
 }
