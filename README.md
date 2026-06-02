@@ -160,6 +160,9 @@ limux send --workspace "$LIMUX_WORKSPACE_ID" --surface "<peer-surface-id>" \
 See the auto-generated `AGENTS.md` (written into the shared cwd) for
 the full protocol spec, peer table, and editable Policies section.
 
+The terminal automation and A2A roadmap lives in
+[`docs/terminal-automation-a2a-spec.md`](docs/terminal-automation-a2a-spec.md).
+
 Checked-in hook templates live in [`hooks/`](hooks/). They mirror
 `limux hooks setup` for Codex, Claude Code, and Gemini CLI; OpenCode is
 omitted until its hook integration is ready.
